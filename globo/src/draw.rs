@@ -267,6 +267,9 @@ impl Pane {
 /// Lee un icono una sola vez. El ID vacío es el de carpeta.
 pub fn load<'a>(icons: &'a mut Icons, id: &str, px: i32) -> &'a Option<Pixels> {
     icons.entry((id.into(), px)).or_insert_with(|| {
+        if id.starts_with("tray:") {
+            return crate::tray::pixels(id, px);
+        }
         let path = if id.is_empty() { std::env::var("PUBLIC").unwrap_or_default() } else { shell::shell_path(id) };
         shell::icon(&path, px).ok()
     })
@@ -360,7 +363,7 @@ impl App {
         });
         let (f, p, icons) = (&self.f, &mut self.bar, &mut self.icons);
         let (_, h) = p.begin(&self.gpu, &self.cfg, BAR_H / 2.0)?;
-        p.round = 22.0;
+        p.round = 14.0;
         let t = p.rt().clone();
         let m = p.mouse;
         let over = |x: f32| m.1 >= 0.0 && m.0 >= x && m.0 < x + SLOT;
@@ -410,7 +413,12 @@ impl App {
                 let jump = bounce.as_ref().filter(|b| b.0 == task.id).map_or(0.0, |b| b.1);
                 let size = 28.0 * (1.0 + 0.24 * k);
                 let cy = h / 2.0 - 1.0 - 5.0 * k - jump;
-                p.hit(r(x + 2.0, 6.0, 44.0, 44.0), HOVER, false, Act::Task(i));
+                let area = r(x + 2.0, 6.0, 44.0, 44.0);
+                if inside(&area, m) && self.grab.is_none() {
+                    let e = size / 2.0 + 7.0;
+                    p.boxed(r(cx - e, cy - e, 2.0 * e, 2.0 * e), e * 0.42, HOVER, None);
+                }
+                p.hits.push((area, Act::Task(i)));
                 p.image_in(icons, &task.id, 32, r(cx - size / 2.0, cy - size / 2.0, size, size), 1.0);
                 if !task.wins.is_empty() {
                     let front = task.wins.contains(&self.front);
@@ -428,15 +436,16 @@ impl App {
     }
 
     pub fn draw_island(&mut self) -> Result<()> {
-        if !self.isla_shown() {
+        // Mientras crece todavía es la rayita; el contenido aparece casi abierta.
+        if self.isla_t < 0.7 {
             let p = &mut self.island;
             p.begin(&self.gpu, &self.cfg, 4.0)?;
             return p.end();
         }
         let s = &self.status;
         let top = self.cfg.isla.starts_with('t');
-        let tray = self.native_until.is_some();
         let page = if self.panel_open { Some(self.page) } else { None };
+        let tray = page == Some(Page::Tray);
         let (f, p) = (&self.f, &mut self.island);
         let (w, h) = p.begin(&self.gpu, &self.cfg, ISLA_H / 2.0)?;
         p.round = 20.0;
@@ -479,8 +488,7 @@ impl App {
             let shown = (first..first + SW_MAX).contains(&n);
             let x = 8.0 + SW_CARD * n.saturating_sub(first) as f32;
             if shown {
-                let act = if self.peek.is_some() { Act::Peek(n) } else { Act::None };
-                p.hit(r(x, 8.0, SW_CARD, SW_H - 16.0), HOVER, n == *sel && self.peek.is_none(), act);
+                p.hit(r(x, 8.0, SW_CARD, SW_H - 16.0), HOVER, n == *sel && self.peek.is_none(), Act::Peek(n));
                 p.image(icons, id, 20, x + 10.0, 15.0);
                 p.text(&shell::title(*h), &f.small, r(x + 36.0, 8.0, SW_CARD - 46.0, 34.0), TEXT, false);
                 // Debajo de la miniatura: se ve si la ventana está minimizada y DWM no tiene imagen.

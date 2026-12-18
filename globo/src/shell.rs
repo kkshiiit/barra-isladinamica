@@ -9,8 +9,6 @@ use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Threading::*;
-use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::PropertiesSystem::*;
 use windows::Win32::UI::Shell::*;
@@ -313,37 +311,6 @@ pub fn target(id: &str) -> String {
         .and_then(|i| unsafe { i.GetString(&PKEY_Link_TargetParsingPath) })
         .map(take)
         .unwrap_or_else(|_| if path { id.into() } else { String::new() })
-}
-
-/// Abre los iconos ocultos de Windows pulsando su flecha. La barra de Windows ya debe estar visible.
-pub fn hidden_icons() {
-    let press = || -> Result<()> {
-        unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
-            let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL)?;
-            let tray = ui.ElementFromHandle(FindWindowW(w!("Shell_TrayWnd"), None)?)?;
-            let id = VARIANT::from(BSTR::from("SystemTrayIcon"));
-            let icon = ui.CreatePropertyCondition(UIA_AutomationIdPropertyId, &id)?;
-            // shortcut: la flecha es el primero de la bandeja; si Windows la oculta, se pulsaría otro
-            let arrow = tray.FindFirst(TreeScope_Descendants, &icon)?;
-            arrow.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?.Invoke()
-        }
-    };
-    std::thread::spawn(move || {
-        // Explorer tarda un momento en mostrar su barra.
-        for _ in 0..10 {
-            std::thread::sleep(std::time::Duration::from_millis(80));
-            if press().is_ok() {
-                break;
-            }
-        }
-    });
-}
-
-pub fn hidden_icons_open() -> bool {
-    unsafe {
-        FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), None).is_ok_and(|h| IsWindowVisible(h).as_bool())
-    }
 }
 
 /// ¿La ventana de `exe` es de la app que abre `target`? Ambas rutas en minúsculas.

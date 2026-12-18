@@ -17,6 +17,8 @@ pub enum Page {
     Tools,
     Edit,
     Look,
+    /// Iconos de la bandeja, los que Windows esconde tras la flechita.
+    Tray,
 }
 
 /// Qué mueve un deslizador.
@@ -46,6 +48,7 @@ impl App {
             Page::Tools => HEAD + 84.0 * self.cfg.tools.len().div_ceil(3).max(1) as f32 + 8.0,
             Page::Edit => 560.0,
             Page::Look => HEAD + 38.0 + 34.0 * (SETTINGS.len() + 2) as f32 + 46.0,
+            Page::Tray => HEAD + 48.0 * crate::tray::icons().len().div_ceil(7).max(1) as f32 + 12.0,
         }
     }
 
@@ -87,6 +90,30 @@ impl App {
                 }
                 p.hit(r(W - 46.0, foot, 32.0, 24.0), HOVER, false, Act::Page(Page::Look));
                 p.text("\u{E713}", &f.g12, r(W - 46.0, foot, 32.0, 24.0), DIM, true);
+            }
+            Page::Tray => {
+                head(p, f, "Iconos de la bandeja", &[]);
+                let list = crate::tray::icons();
+                p.clip(body.0, body.1);
+                if list.is_empty() {
+                    p.text("Ningún programa puso iconos todavía", &f.small, r(0.0, HEAD, W, 44.0), DIM, true);
+                }
+                let mut tip = None;
+                for (i, ic) in list.iter().enumerate() {
+                    let (x, y) = (12.0 + 48.0 * (i % 7) as f32, HEAD + 48.0 * (i / 7) as f32 - self.pscroll);
+                    let q = r(x, y, 44.0, 44.0);
+                    if q.left <= p.mouse.0 && p.mouse.0 < q.right && q.top <= p.mouse.1 && p.mouse.1 < q.bottom {
+                        tip = Some(ic.tip.clone());
+                    }
+                    p.hit(q, HOVER, false, Act::TrayIcon(ic.key.clone()));
+                    p.image(icons, &ic.key, 24, x + 10.0, y + 10.0);
+                }
+                p.unclip(body.0, body.1);
+                // El nombre del icono bajo el ratón, en la cabecera.
+                if let Some(t) = tip.filter(|t| !t.is_empty()) {
+                    p.text(t.lines().next().unwrap_or_default(), &f.tiny, r(170.0, 0.0, W - 182.0, HEAD), DIM, false);
+                }
+                content = want - HEAD - 8.0;
             }
             Page::Tools => {
                 let buttons = [("\u{E713}", Act::Page(Page::Look)), ("\u{E70F}", Act::Page(Page::Edit))];

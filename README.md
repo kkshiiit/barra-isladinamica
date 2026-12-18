@@ -33,6 +33,10 @@ Reemplazo de la barra de tareas y el Inicio de Windows 11, escrito en Rust. Usa 
 - **Programas abiertos siempre a la vista:** con el cajón cerrado, la barra muestra igual sus iconos. Al pasar el ratón por uno aparece la miniatura en vivo de sus ventanas, y con un clic la traés.
 - **Alt+Tab propio, de vidrio:** tarjetas con la miniatura en vivo de cada ventana. Tab pasa a la siguiente ventana, Mayús+Tab vuelve, Esc cancela y soltar Alt la trae al frente.
 - **Tamaño de la barra y de la isla:** en Apariencia y tamaño, de 40 % a 150 %, en vivo mientras se mueve el control.
+- **Bandeja propia:** la flechita abre un panel de vidrio con los iconos de los programas (clic y clic derecho como en Windows). globo recibe los iconos con su propia ventana `Shell_TrayWnd` y le reenvía todo al Explorador, así que si se cierra nada se pierde.
+- **Win+1…9:** abre, trae o minimiza el programa de ese lugar del cajón.
+- **Animaciones:** la isla crece y se achica con un rebote; al cambiar de lugar, la barra y la isla se deslizan.
+- **Vidrio en reposo:** si la pantalla no cambia por un rato, el vidrio baja a 4 refrescos por segundo.
 - **Pantalla completa:** la barra y la isla se esconden en juegos y videos.
 - **Tecla Windows:** abre este Inicio.
 - **Salida:** al salir, o si el programa se cierra de golpe, un proceso guardián devuelve la barra de Windows.
