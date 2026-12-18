@@ -218,6 +218,13 @@ pub fn class(h: HWND) -> String {
 }
 
 /// Ventanas que saldrían en la barra de tareas: `(ventana, id de app o ruta del exe)`.
+/// Título de una ventana.
+pub fn title(h: isize) -> String {
+    let mut b = [0u16; 256];
+    let n = unsafe { GetWindowTextW(HWND(h as _), &mut b) };
+    String::from_utf16_lossy(&b[..n.max(0) as usize])
+}
+
 pub fn windows(cache: &mut HashMap<isize, String>) -> Vec<(isize, String)> {
     unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
         unsafe {

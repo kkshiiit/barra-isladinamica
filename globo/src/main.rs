@@ -53,6 +53,11 @@ const TOGGLE: u32 = WM_APP + 1;
 const CLOSE: u32 = WM_APP + 2;
 #[cfg(debug_assertions)]
 const FREEZE: u32 = WM_APP + 9;
+const SWITCH: u32 = WM_APP + 20;
+const COMMIT: u32 = WM_APP + 21;
+const CANCEL: u32 = WM_APP + 22;
+/// ¿Alt sigue apretado después de un Alt+Tab nuestro?
+static SWITCHING: AtomicBool = AtomicBool::new(false);
 
 pub static BAR: AtomicIsize = AtomicIsize::new(0);
 static ISLAND: AtomicIsize = AtomicIsize::new(0);
@@ -126,7 +131,7 @@ pub struct App {
     /// Ajustes ya aplicados a las ventanas; los tamaños van por detrás de `cfg` al arrastrar.
     sizes: [f32; SETTINGS.len()],
     /// Barra, Inicio, panel e isla.
-    rects: [RECT; 4],
+    rects: [RECT; 5],
     f: Fonts,
     bar: Pane,
     island: Pane,
@@ -180,6 +185,9 @@ pub struct App {
     ole: bool,
     born: Instant,
     bounce: Option<(String, Instant)>,
+    /// Alt+Tab propio: ventanas por orden de uso y la elegida.
+    switch: Option<(Vec<(isize, String)>, usize)>,
+    sw: Pane,
 }
 
 /// Icono del cajón agarrado con el ratón para cambiarlo de lugar.
@@ -256,12 +264,17 @@ impl App {
 
     /// La GPU se reinició o falló el dibujo: se rehace todo en el próximo refresco.
     fn lost(&mut self) {
-        for p in [&mut self.bar, &mut self.island, &mut self.start, &mut self.panel] {
+        for p in [&mut self.bar, &mut self.island, &mut self.start, &mut self.panel, &mut self.sw] {
             p.reset();
         }
         if let Ok(g) = Gpu::new() {
             self.gpu = g;
         }
+    }
+
+    /// La isla se abre con el ratón encima o con algo suyo abierto.
+    fn isla_shown(&self) -> bool {
+        self.island.mouse.0 >= 0.0 || self.panel_open || self.native_until.is_some()
     }
 
     fn paint(&self) {
@@ -272,6 +285,9 @@ impl App {
         }
         if self.panel_open {
             self.panel.paint();
+        }
+        if self.switch.is_some() {
+            self.sw.paint();
         }
     }
 
@@ -289,7 +305,7 @@ impl App {
     }
 
     /// Dónde va cada ventana: barra, Inicio, panel e isla, en píxeles físicos.
-    fn layout(&self) -> [RECT; 4] {
+    fn layout(&self) -> [RECT; 5] {
         let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
         let px = |v: f32| (v * self.k).round() as i32;
         let rect = |x: i32, y: i32, wide: i32, high: i32| RECT { left: x, top: y, right: x + wide, bottom: y + high };
@@ -297,13 +313,22 @@ impl App {
         // Al arrancar, la barra sube desde abajo y la isla baja desde arriba, con un rebote al llegar.
         let t = ((self.born.elapsed().as_secs_f32() - 0.15) / 0.45).clamp(0.0, 1.0) - 1.0;
         let off = px(90.0 * -(2.70158 * t.powi(3) + 1.70158 * t.powi(2)));
-        let (bw, bh) = (px(self.bar_layout().w), px(BAR_H));
+        let kb = self.k * self.cfg.v[cfg::BARRA] / 100.0;
+        let (bw, bh) = ((self.bar_layout().w * kb).round() as i32, (BAR_H * kb).round() as i32);
         let bx = match self.cfg.lugar.as_str() {
             "bl" => m,
             "br" => w - m - bw,
             _ => (w - bw) / 2,
         };
-        let (iw, ih) = (px(ISLA_W), px(ISLA_H));
+        // Escondida queda una rayita; con el ratón encima se abre entera.
+        let ki = self.k * self.cfg.v[cfg::ISLAK] / 100.0;
+        let (iw, ih) = if self.isla_shown() {
+            ((ISLA_W * ki).round() as i32, (ISLA_H * ki).round() as i32)
+        } else {
+            (px(110.0), px(12.0))
+        };
+        // El panel usa el tamaño ya aplicado: no se corre mientras se arrastra su control.
+        let ih0 = px(ISLA_H * self.sizes[cfg::ISLAK] / 100.0);
         let top = self.cfg.isla.starts_with('t');
         let ix = match &self.cfg.isla[1..] {
             "l" => m,
@@ -314,12 +339,17 @@ impl App {
         let ks = self.sizes[cfg::START] / 100.0;
         let (sw, sh) = (px(START_W * ks), px(675.0 * ks).min(h - 2 * m - bh - px(24.0)));
         let kp = self.sizes[cfg::PANEL] / 100.0;
-        let (pw, ph) = (px(panel::W * kp), px(self.panel_height() * kp).min(h - 2 * m - ih - px(24.0)));
+        let (pw, ph) = (px(panel::W * kp), px(self.panel_height() * kp).min(h - 2 * m - ih0 - px(24.0)));
         [
             rect(bx, h - m - bh + off, bw, bh),
             rect((bx + bw / 2 - sw / 2).clamp(m, w - m - sw), h - m - bh - px(12.0) - sh, sw, sh),
-            rect((ix + iw / 2 - pw / 2).clamp(m, w - m - pw), if top { m + ih + px(12.0) } else { h - m - ih - px(12.0) - ph }, pw, ph),
+            rect((ix + iw / 2 - pw / 2).clamp(m, w - m - pw), if top { m + ih0 + px(12.0) } else { h - m - ih0 - px(12.0) - ph }, pw, ph),
             rect(ix, if top { m - off } else { h - m - ih + off }, iw, ih),
+            {
+                let n = self.switch.as_ref().map_or(1, |s| s.0.len().clamp(1, 10)) as f32;
+                let (zw, zh) = (px(16.0 + 88.0 * n), px(130.0));
+                rect((w - zw) / 2, (h - zh) / 2, zw, zh)
+            },
         ]
     }
 
@@ -359,6 +389,9 @@ impl App {
             Slide::Set(i) => {
                 let s = &SETTINGS[*i];
                 self.cfg.v[*i] = (s.min + v * (s.max - s.min)).round();
+                if *i == cfg::BARRA || *i == cfg::ISLAK {
+                    kick(); // en vivo: el paso de animación las acomoda
+                }
             }
         }
         self.paint();
@@ -585,8 +618,9 @@ fn place() {
         if a.drag.is_none() {
             a.sizes = a.cfg.v;
         }
-        a.bar.k = a.k;
-        a.island.k = a.k;
+        a.bar.k = a.k * a.cfg.v[cfg::BARRA] / 100.0;
+        a.island.k = a.k * a.cfg.v[cfg::ISLAK] / 100.0;
+        a.sw.k = a.k;
         a.start.k = a.k * a.sizes[cfg::START] / 100.0;
         a.panel.k = a.k * a.sizes[cfg::PANEL] / 100.0;
         a.rects = a.layout();
@@ -594,7 +628,7 @@ fn place() {
             a.gpu.stop();
         }
         a.paint();
-        ([a.bar.hwnd, a.start.hwnd, a.panel.hwnd, a.island.hwnd], a.rects, a.cfg.glass, a.cfg.v[cfg::FPS])
+        ([a.bar.hwnd, a.start.hwnd, a.panel.hwnd, a.island.hwnd, a.sw.hwnd], a.rects, a.cfg.glass, a.cfg.v[cfg::FPS])
     }) else {
         return;
     };
@@ -614,7 +648,6 @@ fn place() {
 }
 
 static LOW: AtomicIsize = AtomicIsize::new(0);
-static HIGH: AtomicIsize = AtomicIsize::new(0);
 
 /// Pide a Explorer que reserve `size` píxeles en un borde, para que las ventanas maximizadas no
 /// queden debajo. Abajo se suman sobre el hueco de su barra. Con 0 devuelve el espacio.
@@ -643,6 +676,19 @@ fn reserve(h: HWND, edge: u32, size: i32, now: &AtomicIsize) {
         }
         SHAppBarMessage(ABM_SETPOS, &mut d);
     }
+}
+
+/// Ventanas de apps, de la más reciente a la más vieja (orden Z).
+fn recent(ids: &mut HashMap<isize, String>) -> Vec<(isize, String)> {
+    let mut z = vec![];
+    let mut h = unsafe { GetTopWindow(None) }.ok();
+    while let Some(x) = h.filter(|x| !x.is_invalid()) {
+        z.push(x.0 as isize);
+        h = unsafe { GetWindow(x, GW_HWNDNEXT) }.ok();
+    }
+    let mut l = shell::windows(ids);
+    l.sort_by_key(|w| z.iter().position(|x| *x == w.0));
+    l
 }
 
 /// Alto de la barra de Windows, oculta o no: Explorer sigue reservando su hueco.
@@ -758,7 +804,7 @@ fn tick() {
         volume: audio::master().filter(|m| !m.mute).map(|m| (m.level * 100.0).round() as u32),
     };
     let full = covered();
-    let Some((panes, preview, original, changed, moved, low, high)) = with(|a| {
+    let Some((panes, preview, original, changed, moved, low)) = with(|a| {
         if a.native_until.is_some_and(|t| Instant::now() > t) && !shell::hidden_icons_open() {
             a.native_until = None;
             a.island.paint();
@@ -781,9 +827,8 @@ fn tick() {
         let changed = std::mem::replace(&mut a.covered, full) != full;
         let rects = a.layout();
         let px = |v: f32| (v * a.k).round() as i32;
-        let low = (px(MARGIN + BAR_H) - native_height()).max(0);
-        let high = if a.cfg.isla.starts_with('t') { px(MARGIN + ISLA_H + 4.0) } else { 0 };
-        ([a.bar.hwnd, a.island.hwnd], a.preview, a.native_until.is_some(), changed, rects != a.rects, low, high)
+        let low = (px(MARGIN) + (BAR_H * a.k * a.cfg.v[cfg::BARRA] / 100.0) as i32 - native_height()).max(0);
+        ([a.bar.hwnd, a.island.hwnd], a.preview, a.native_until.is_some(), changed, rects != a.rects, low)
     }) else {
         return;
     };
@@ -813,7 +858,6 @@ fn tick() {
     }
     native(original);
     reserve(panes[0], ABE_BOTTOM, low, &LOW);
-    reserve(panes[1], ABE_TOP, high, &HIGH);
     if changed {
         hook(!full);
     }
@@ -853,6 +897,28 @@ unsafe extern "system" fn on_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let vk = VIRTUAL_KEY((*(l.0 as *const KBDLLHOOKSTRUCT)).vkCode as u16);
             let win = vk == VK_LWIN || vk == VK_RWIN;
             let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+            let alt = (*(l.0 as *const KBDLLHOOKSTRUCT)).flags.0 & LLKHF_ALTDOWN.0 != 0;
+            let bar = Some(hw(BAR.load(Relaxed)));
+            // Alt+Tab propio: el de Windows es gris y vestirlo tiraba al Explorador.
+            if vk == VK_TAB && down && alt {
+                SWITCHING.store(true, Relaxed);
+                let back = usize::from(GetAsyncKeyState(VK_SHIFT.0 as i32) < 0);
+                _ = PostMessageW(bar, SWITCH, WPARAM(back), LPARAM(0));
+                return LRESULT(1);
+            }
+            if SWITCHING.load(Relaxed) {
+                if vk == VK_ESCAPE && down {
+                    SWITCHING.store(false, Relaxed);
+                    _ = PostMessageW(bar, CANCEL, WPARAM(0), LPARAM(0));
+                    return LRESULT(1);
+                }
+                if matches!(vk, VK_MENU | VK_LMENU | VK_RMENU) && !down {
+                    SWITCHING.store(false, Relaxed);
+                    // Tecla vacía: soltar Alt no abre el menú de la ventana y Windows nos deja darle el frente.
+                    shell::keys(&[VIRTUAL_KEY(0xFF)]);
+                    _ = PostMessageW(bar, COMMIT, WPARAM(0), LPARAM(0));
+                }
+            }
             if !win {
                 WIN_ALONE.store(false, Relaxed);
             } else if !down {
@@ -930,7 +996,7 @@ fn bar_menu(hwnd: HWND) {
         _ = AppendMenuW(m, MF_POPUP, lugar.0 as usize, w!("Lugar de la barra"));
         _ = AppendMenuW(m, MF_POPUP, orden.0 as usize, w!("Orden de Inicio y ⇆"));
         _ = AppendMenuW(m, MF_POPUP, lado.0 as usize, if edge { w!("El cajón abre hacia (lo decide el borde)") } else { w!("El cajón abre hacia") });
-        _ = AppendMenuW(m, MF_STRING, 5, w!("Apariencia del vidrio"));
+        _ = AppendMenuW(m, MF_STRING, 5, w!("Apariencia y tamaño"));
         _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         let auto = install::at_logon();
         _ = AppendMenuW(m, flag(auto, false), 4, w!("Abrir al iniciar sesión"));
@@ -1008,7 +1074,7 @@ fn frame() {
             right: q.right + reach,
             bottom: q.bottom + reach,
         };
-        let on = [true, a.open, a.panel_open, true];
+        let on = [true, a.open, a.panel_open, true, a.switch.is_some()];
         let areas: Vec<RECT> = a.rects.into_iter().zip(on).filter(|r| r.1).map(|r| grow(r.0)).collect();
         if a.gpu.capture(&areas) {
             a.paint();
@@ -1023,6 +1089,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
         match hwnd {
             h if h == a.bar.hwnd => &mut a.bar,
             h if h == a.island.hwnd => &mut a.island,
+            h if h == a.sw.hwnd => &mut a.sw,
             h if h == a.start.hwnd => &mut a.start,
             _ => &mut a.panel,
         }
@@ -1042,6 +1109,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
                 let drawn = match hwnd {
                     h if h == a.bar.hwnd => a.draw_bar(),
                     h if h == a.island.hwnd => a.draw_island(),
+                    h if h == a.sw.hwnd => a.draw_switch(),
                     h if h == a.start.hwnd => a.draw_start(),
                     _ => a.draw_panel(),
                 };
@@ -1090,6 +1158,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
             }
             let p = pane(a, hwnd);
             if p.mouse.0 < 0.0 {
+                if is_isl {
+                    kick(); // la isla se abre
+                }
                 let size = size_of::<TRACKMOUSEEVENT>() as u32;
                 let mut t = TRACKMOUSEEVENT { cbSize: size, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                 unsafe { _ = TrackMouseEvent(&mut t) };
@@ -1098,6 +1169,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
             p.paint();
         }),
         WM_MOUSELEAVE => _ = with(|a| {
+            if is_isl {
+                kick(); // la isla se esconde
+            }
             let p = pane(a, hwnd);
             p.mouse = (-1.0, -1.0);
             p.paint();
@@ -1223,12 +1297,52 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
         }
         WM_TIMER => tick(),
         WM_DISPLAYCHANGE if is_bar => place(),
+        SWITCH => {
+            let back = w.0 == 1;
+            let h = with(|a| {
+                match &mut a.switch {
+                    Some((l, i)) => {
+                        let n = l.len().max(1);
+                        *i = if back { (*i + n - 1) % n } else { (*i + 1) % n };
+                    }
+                    None => {
+                        let l = recent(&mut a.ids);
+                        let i = match l.len() {
+                            0 | 1 => 0,
+                            n if back => n - 1,
+                            _ => 1,
+                        };
+                        a.switch = Some((l, i));
+                    }
+                }
+                a.sw.hwnd
+            });
+            place();
+            if let Some(h) = h {
+                unsafe { _ = ShowWindow(h, SW_SHOWNA) };
+            }
+        }
+        COMMIT | CANCEL => {
+            let pick = with(|a| a.switch.take().map(|(l, i)| (a.sw.hwnd, l.get(i).map(|x| x.0))));
+            if let Some(Some((h, win))) = pick {
+                unsafe {
+                    _ = ShowWindow(h, SW_HIDE);
+                    if msg == COMMIT
+                        && let Some(x) = win
+                    {
+                        if IsIconic(hw(x)).as_bool() {
+                            _ = ShowWindowAsync(hw(x), SW_RESTORE);
+                        }
+                        _ = SetForegroundWindow(hw(x));
+                    }
+                }
+            }
+        }
         WM_DESTROY if is_bar => {
             hook(false);
             unsafe { _ = RevokeDragDrop(hwnd) };
             if with(|a| a.preview) == Some(false) {
                 reserve(hwnd, ABE_BOTTOM, 0, &LOW);
-                reserve(hw(ISLAND.load(Relaxed)), ABE_TOP, 0, &HIGH);
                 native(true);
             }
             unsafe { PostQuitMessage(0) };
@@ -1322,6 +1436,7 @@ fn run(preview: bool) -> Result<()> {
         let island = make(WS_EX_NOACTIVATE, w!("Isla"))?;
         let start = make(WINDOW_EX_STYLE(0), w!("Inicio"))?;
         let panel = make(WINDOW_EX_STYLE(0), w!("Panel"))?;
+        let sw = make(WS_EX_NOACTIVATE, w!("Cambiar de ventana"))?;
         let cfg = Cfg::load();
         let now = Instant::now();
         let mut app = App {
@@ -1374,6 +1489,8 @@ fn run(preview: bool) -> Result<()> {
             ole: false,
             born: now,
             bounce: None,
+            switch: None,
+            sw: Pane::new(sw),
         };
         app.start.k = app.k * app.sizes[cfg::START] / 100.0;
         app.scan();

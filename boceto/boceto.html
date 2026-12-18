@@ -35,6 +35,23 @@
   #barra.recibe { border-color: var(--acento); box-shadow: var(--brillo), 0 0 0 3px rgba(127,178,255,.25), 0 2px 9px rgba(0,0,0,.26); }
   /* Isla de arriba: bandeja y reloj */
   #isla { position: absolute; left: var(--x, 50%); top: var(--y, 14px); height: 48px; border-radius: 24px; display: flex; align-items: center; padding: 0 4px; transform: translate(var(--tx, -50%), 0); }
+  /* La isla se esconde en una rayita y se abre con el ratón encima o con algo suyo abierto. */
+  #isla { max-width: 420px; overflow: hidden; transition: max-width .32s var(--resorte), height .32s var(--resorte), border-radius .32s; zoom: var(--ki, 1); }
+  #isla:not(:hover):not(.abierta):not(:has(.encendido)) { max-width: 110px; height: 12px; border-radius: 6px; }
+  #isla #bandeja { transition: opacity .2s; }
+  #isla:not(:hover):not(.abierta):not(:has(.encendido)) #bandeja { opacity: 0; }
+  #barra { zoom: var(--kb, 1); }
+  /* Alt+Tab propio, de vidrio */
+  #alttab { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.96); border-radius: 24px; padding: 8px; display: flex; gap: 0; opacity: 0; pointer-events: none; transition: opacity .14s, transform .18s var(--resorte); flex-wrap: wrap; justify-content: center; max-width: 900px; }
+  #alttab.ver { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #alttab .v { width: 88px; height: 88px; border-radius: 16px; display: grid; place-items: center; }
+  #alttab .v.sel { background: rgba(255,255,255,.12); }
+  #alttab .v .app { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; font-size: 20px; }
+  #alttab .tit { width: 100%; text-align: center; font-size: 13px; padding: 4px 0 2px; }
+  .tam { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
+  .tam span:first-child { width: 48px; color: var(--suave); }
+  .tam input { flex: 1; accent-color: var(--acento); }
+  .tam b { width: 42px; text-align: right; font-weight: 600; }
   #isla.oculta { transform: translate(var(--tx, -50%), var(--esconde, -80px)); opacity: 0; }
   /* La flechita apunta hacia donde se abre el panel; al abrirlo se da vuelta. */
   #flecha svg { transition: transform .2s; }
@@ -211,6 +228,7 @@
       <div class="pie"><div><span class="avatar"></span>Usuario</div><div class="bt" title="Apagar"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2v6M4.5 4.5a5 5 0 1 0 7 0"/></svg></div></div>
     </div>
     <div id="globito" class="vidrio"></div>
+    <div id="alttab" class="vidrio" aria-label="Cambiar de ventana"></div>
 
     <div id="cursor"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 2l16 9-7 2-3 7z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg></div>
   </div>
@@ -256,6 +274,9 @@
     <button class="b" data-l="der">Derecha</button>
   </div>
   <p class="desc" id="ladoAviso" style="margin:8px 0 0"></p>
+  <p class="desc" style="margin:12px 0 8px">Tamaño: se ve en vivo mientras movés la barrita</p>
+  <div class="tam"><span>Barra</span><input type="range" id="tamBarra" min="70" max="150" value="100"><b id="tamBarraV">100%</b></div>
+  <div class="tam"><span>Isla</span><input type="range" id="tamIsla" min="70" max="150" value="100"><b id="tamIslaV">100%</b></div>
   </div>
   <div id="configLugar"></div>
 
@@ -268,6 +289,7 @@
     <button class="b" id="pQuitar">Desanclar uno</button>
     <button class="b" id="pAbrir">Abrir programa</button>
     <button class="b" id="pJuego">Juego ON/OFF</button>
+    <button class="b" id="pAltTab">Alt+Tab</button>
     <button class="b" id="pReset">Reiniciar</button>
   </div>
 
@@ -463,6 +485,8 @@ function irA(el, ms = 500) {
   const p = typeof el === 'string' ? posicion($(el)) : el.nodeType ? posicion(el) : el;
   cursor.style.transition = `left ${T(ms)}ms var(--curva), top ${T(ms)}ms var(--curva)`;
   cursor.style.left = p.x + 'px'; cursor.style.top = (p.y + (p.dy ?? 22)) + 'px';
+  // El cursor de las escenas no hace :hover: la isla se abre a mano cuando va hacia ella.
+  isla.classList.toggle('abierta', !!el.nodeType && isla.contains(el) || typeof el === 'string' && isla.contains($(el)));
 }
 function toque() { cursor.classList.add('toca'); setTimeout(() => cursor.classList.remove('toca'), T(120)); }
 function decir(t) { nota.textContent = t; nota.classList.toggle('ver', !!t); }
@@ -926,6 +950,23 @@ document.querySelectorAll('#orden button').forEach(b => b.onclick = () => { orde
 $('#pAnclar').onclick = () => { anclados.push(nuevaApp()); dibujar(); if (!cajonAbierto) cajonBtn.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.2)' }, { transform: 'scale(1)' }], T(300)); };
 $('#pQuitar').onclick = () => { if (anclados.length) { const a = anclados.splice(Math.floor(anclados.length / 2), 1)[0]; abiertos = abiertos.filter(x => x !== a); dibujar(240); } };
 $('#pAbrir').onclick = () => { const libre = anclados.find(a => !abiertos.includes(a)); abiertos.push(libre || nuevaApp()); dibujar(); llenarMezcla(); };
+[['#tamBarra', barra, '--kb'], ['#tamIsla', $('#isla'), '--ki']].forEach(([sel, el, v]) => {
+  const r = $(sel);
+  r.oninput = () => { el.style.setProperty(v, r.value / 100); $(sel + 'V').textContent = r.value + '%'; isla.classList.toggle('abierta', el === isla); };
+  r.onchange = () => isla.classList.remove('abierta');
+});
+// Alt+Tab: el navegador no deja atrapar el de verdad, así que se simula con el botón.
+async function altTab() {
+  const at = $('#alttab'), lista = abiertos.length ? abiertos : [nuevaApp()];
+  let sel = lista.length > 1 ? 1 : 0;
+  const pintar = () => { at.innerHTML = lista.map((a, i) => `<div class="v${i === sel ? ' sel' : ''}"><span class="app" style="background:${a.color}">${a.letra}</span></div>`).join('') + `<div class="tit">Ventana ${lista[sel].letra}</div>`; };
+  decir('Alt+Tab: Tab pasa a la siguiente, soltar Alt la trae al frente');
+  pintar(); tr(at, 'opacity, transform', 140); at.classList.add('ver');
+  for (let i = 0; i < 2; i++) { await pausa(550); sel = (sel + 1) % lista.length; pintar(); }
+  await pausa(650); at.classList.remove('ver'); decir(''); lanzar(lista[sel]);
+}
+const pausa = ms => new Promise(r => setTimeout(r, T(ms)));
+$('#pAltTab').onclick = altTab;
 $('#pJuego').onclick = () => { const j = $('#juego'), on = j.style.display !== 'grid'; j.style.display = on ? 'grid' : 'none'; tr(barra, 'transform, opacity', 220); barra.classList.toggle('oculta', on); };
 $('#pReset').onclick = () => { corrida++; base(); };
 // En prueba libre, el borde inferior muestra la barra sobre el juego.

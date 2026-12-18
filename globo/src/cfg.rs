@@ -28,8 +28,11 @@ pub const SIZES: usize = 10;
 pub const TEXT: usize = 10;
 pub const START: usize = 11;
 pub const PANEL: usize = 12;
+/// Estos dos se ven en vivo: no mueven el control que se arrastra.
+pub const BARRA: usize = 13;
+pub const ISLAK: usize = 14;
 
-pub const SETTINGS: [Setting; 13] = [
+pub const SETTINGS: [Setting; 15] = [
     s("desenfoque", "Desenfoque", 0.0, 40.0, 6.0),
     s("refraccion", "Refracción", 0.0, 100.0, 70.0),
     s("brillo", "Brillo del borde", 0.0, 100.0, 70.0),
@@ -43,6 +46,8 @@ pub const SETTINGS: [Setting; 13] = [
     s("texto", "Texto (%)", 80.0, 120.0, 100.0),
     s("inicio", "Inicio (%)", 80.0, 140.0, 100.0),
     s("paneles", "Paneles (%)", 80.0, 140.0, 100.0),
+    s("barra", "Barra (%)", 70.0, 150.0, 100.0),
+    s("tamisla", "Isla (%)", 70.0, 150.0, 100.0),
 ];
 
 #[derive(Clone, PartialEq, Debug)]

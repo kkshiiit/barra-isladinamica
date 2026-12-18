@@ -405,6 +405,11 @@ impl App {
     }
 
     pub fn draw_island(&mut self) -> Result<()> {
+        if !self.isla_shown() {
+            let p = &mut self.island;
+            p.begin(&self.gpu, &self.cfg, 4.0)?;
+            return p.end();
+        }
         let s = &self.status;
         let top = self.cfg.isla.starts_with('t');
         let tray = self.native_until.is_some();
@@ -437,6 +442,24 @@ impl App {
         p.hit(q, HOVER, false, Act::Clock);
         p.text(&s.clock, &f.small, r(q.left, 8.0, q.right - q.left, 17.0), TEXT, true);
         p.text(&s.date, &f.tiny, r(q.left, 24.0, q.right - q.left, 15.0), DIM, true);
+        p.end()
+    }
+
+    /// Alt+Tab: iconos de las ventanas, la elegida resaltada y su título abajo.
+    pub fn draw_switch(&mut self) -> Result<()> {
+        let Some((list, sel)) = &self.switch else { return Ok(()) };
+        let (f, p, icons) = (&self.f, &mut self.sw, &mut self.icons);
+        let (w, _) = p.begin(&self.gpu, &self.cfg, 24.0)?;
+        p.round = 16.0;
+        let first = sel.saturating_sub(9);
+        for (n, (_, id)) in list.iter().enumerate().skip(first).take(10) {
+            let x = 8.0 + 88.0 * (n - first) as f32;
+            p.hit(r(x, 8.0, 88.0, 88.0), HOVER, n == *sel, Act::None);
+            p.image(icons, id, 48, x + 20.0, 28.0);
+        }
+        if let Some((h, _)) = list.get(*sel) {
+            p.text(&shell::title(*h), &f.small, r(12.0, 100.0, w - 24.0, 22.0), TEXT, true);
+        }
         p.end()
     }
 
