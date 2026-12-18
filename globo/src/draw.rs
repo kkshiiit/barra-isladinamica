@@ -9,6 +9,7 @@ use std::mem::ManuallyDrop;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::{Common::*, *};
 use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::{Dxgi::Common::*, Gdi::*};
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 use windows::core::*;
@@ -18,6 +19,10 @@ pub const START_W: f32 = 640.0;
 pub const BAR_H: f32 = 56.0;
 pub const ISLA_H: f32 = 48.0;
 pub const ISLA_W: f32 = 224.0;
+/// Alt+Tab: ancho de cada tarjeta, alto del panel y cuántas tarjetas entran a la vez.
+pub const SW_CARD: f32 = 220.0;
+pub const SW_H: f32 = 188.0;
+pub const SW_MAX: usize = 5;
 /// Lo que ocupa cada botón de la barra: 44 de botón y 2 de aire a cada lado.
 pub const SLOT: f32 = 48.0;
 const PAD: f32 = 6.0;
@@ -291,7 +296,8 @@ impl App {
     /// Ancho que pide el cajón: sus iconos y el hueco, o nada si está cerrado.
     pub fn drawer_target(&self) -> f32 {
         if !self.drawer {
-            return 0.0;
+            let open = self.tasks.iter().filter(|t| !t.wins.is_empty()).count();
+            return if open == 0 { 0.0 } else { open as f32 * SLOT + 8.0 };
         }
         let n = self.tasks.len() - self.grabbed().is_some() as usize + self.gap.is_some() as usize;
         if n == 0 { 200.0 } else { n as f32 * SLOT + 8.0 }
@@ -307,7 +313,9 @@ impl App {
         let skip = self.grabbed();
         let mut s = 0;
         let mut out = vec![];
-        for i in (0..self.tasks.len()).filter(|i| Some(*i) != skip) {
+        // Cerrado, solo quedan los programas abiertos.
+        let shown = |i: &usize| self.drawer || !self.tasks[*i].wins.is_empty();
+        for i in (0..self.tasks.len()).filter(|i| Some(*i) != skip).filter(shown) {
             if self.gap == Some(s) {
                 s += 1;
             }
@@ -323,6 +331,21 @@ impl App {
         let n = self.tasks.len() - self.grabbed().is_some() as usize;
         let t = if self.cfg.opens_left() { (l.drawer + self.dw - 4.0 - x) / SLOT } else { (x - l.drawer - 4.0) / SLOT };
         (t.floor().max(0.0) as usize).min(n)
+    }
+
+    /// Programa abierto bajo el ratón en la barra, para mostrar su miniatura.
+    pub fn hovered_task(&self) -> Option<usize> {
+        let m = self.bar.mouse;
+        if m.0 < 0.0 || self.grab.is_some() {
+            return None;
+        }
+        let l = self.bar_layout();
+        let seen = l.drawer - 1.0..l.drawer + self.dw + 1.0;
+        self.slots()
+            .into_iter()
+            .find(|(_, x)| (*x..x + SLOT).contains(&m.0) && seen.contains(x) && seen.contains(&(x + SLOT)))
+            .map(|s| s.0)
+            .filter(|i| !self.tasks[*i].wins.is_empty())
     }
 
     pub fn draw_bar(&mut self) -> Result<()> {
@@ -445,20 +468,39 @@ impl App {
         p.end()
     }
 
-    /// Alt+Tab: iconos de las ventanas, la elegida resaltada y su título abajo.
+    /// Alt+Tab: una tarjeta por ventana con su icono, su título y la miniatura en vivo de DWM.
     pub fn draw_switch(&mut self) -> Result<()> {
         let Some((list, sel)) = &self.switch else { return Ok(()) };
         let (f, p, icons) = (&self.f, &mut self.sw, &mut self.icons);
-        let (w, _) = p.begin(&self.gpu, &self.cfg, 24.0)?;
+        p.begin(&self.gpu, &self.cfg, 24.0)?;
         p.round = 16.0;
-        let first = sel.saturating_sub(9);
-        for (n, (_, id)) in list.iter().enumerate().skip(first).take(10) {
-            let x = 8.0 + 88.0 * (n - first) as f32;
-            p.hit(r(x, 8.0, 88.0, 88.0), HOVER, n == *sel, Act::None);
-            p.image(icons, id, 48, x + 20.0, 28.0);
-        }
-        if let Some((h, _)) = list.get(*sel) {
-            p.text(&shell::title(*h), &f.small, r(12.0, 100.0, w - 24.0, 22.0), TEXT, true);
+        let first = sel.saturating_sub(SW_MAX - 1);
+        for (n, (h, id)) in list.iter().enumerate() {
+            let shown = (first..first + SW_MAX).contains(&n);
+            let x = 8.0 + SW_CARD * n.saturating_sub(first) as f32;
+            if shown {
+                let act = if self.peek.is_some() { Act::Peek(n) } else { Act::None };
+                p.hit(r(x, 8.0, SW_CARD, SW_H - 16.0), HOVER, n == *sel && self.peek.is_none(), act);
+                p.image(icons, id, 20, x + 10.0, 15.0);
+                p.text(&shell::title(*h), &f.small, r(x + 36.0, 8.0, SW_CARD - 46.0, 34.0), TEXT, false);
+                // Debajo de la miniatura: se ve si la ventana está minimizada y DWM no tiene imagen.
+                p.image(icons, id, 48, x + SW_CARD / 2.0 - 24.0, 82.0);
+            }
+            let Some(&t) = self.thumbs.get(n).filter(|t| **t != 0) else { continue };
+            // Cabe en la caja sin deformarse, centrada.
+            let (bw, bh) = ((SW_CARD - 20.0) * p.k, 124.0 * p.k);
+            let src = unsafe { DwmQueryThumbnailSourceSize(t) }.unwrap_or(SIZE { cx: 16, cy: 9 });
+            let s = (bw / src.cx.max(1) as f32).min(bh / src.cy.max(1) as f32);
+            let (dw, dh) = (src.cx as f32 * s, src.cy as f32 * s);
+            let (dx, dy) = ((x + 10.0) * p.k + (bw - dw) / 2.0, 46.0 * p.k + (bh - dh) / 2.0);
+            let props = DWM_THUMBNAIL_PROPERTIES {
+                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
+                rcDestination: RECT { left: dx as i32, top: dy as i32, right: (dx + dw) as i32, bottom: (dy + dh) as i32 },
+                fVisible: shown.into(),
+                fSourceClientAreaOnly: false.into(),
+                ..Default::default()
+            };
+            unsafe { _ = DwmUpdateThumbnailProperties(t, &props) };
         }
         p.end()
     }

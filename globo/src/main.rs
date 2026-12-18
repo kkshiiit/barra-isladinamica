@@ -13,7 +13,8 @@ mod tools;
 
 use audio::Channel;
 use cfg::{Cfg, ISLA, LUGAR, SETTINGS};
-use draw::{BAR_H, Fonts, ISLA_H, ISLA_W, Icons, KNOB, Pane, START_W, load};
+use draw::{BAR_H, Fonts, ISLA_H, ISLA_W, Icons, KNOB, Pane, START_W, SW_CARD, SW_H, SW_MAX, load};
+use windows::Win32::Graphics::Dwm::{DwmRegisterThumbnail, DwmUnregisterThumbnail};
 use glass::Gpu;
 use panel::{Page, Slide};
 use shell::Entry;
@@ -47,6 +48,8 @@ const ANIM: usize = 3;
 const OPEN_SOON: usize = 4;
 /// Cierra el cajón poco después de abrir una app o de soltar algo.
 const SHUT_SOON: usize = 5;
+/// Muestra, cambia o esconde la miniatura de la barra un rato después de mover el ratón.
+const PEEK: usize = 6;
 /// Aire entre la barra o la isla y el borde de la pantalla.
 const MARGIN: f32 = 14.0;
 const TOGGLE: u32 = WM_APP + 1;
@@ -95,6 +98,8 @@ pub enum Act {
     /// Sube un botón un puesto.
     Raise(usize),
     Glass(bool),
+    /// Clic en una miniatura de la barra: trae esa ventana.
+    Peek(usize),
     Swatch([f32; 3]),
     Reset,
     Link(&'static str),
@@ -188,6 +193,12 @@ pub struct App {
     /// Alt+Tab propio: ventanas por orden de uso y la elegida.
     switch: Option<(Vec<(isize, String)>, usize)>,
     sw: Pane,
+    /// Miniaturas de DWM, una por ventana de `switch`; 0 si no se pudo.
+    thumbs: Vec<isize>,
+    /// ¿Escritorio al frente, o ninguna ventana tapa el lugar de la isla abierta?
+    free: bool,
+    /// La miniatura sobre la barra: índice en `tasks`. Usa la misma ventana que Alt+Tab.
+    peek: Option<usize>,
 }
 
 /// Icono del cajón agarrado con el ratón para cambiarlo de lugar.
@@ -274,7 +285,7 @@ impl App {
 
     /// La isla se abre con el ratón encima o con algo suyo abierto.
     fn isla_shown(&self) -> bool {
-        self.island.mouse.0 >= 0.0 || self.panel_open || self.native_until.is_some()
+        self.island.mouse.0 >= 0.0 || self.panel_open || self.native_until.is_some() || self.free
     }
 
     fn paint(&self) {
@@ -346,9 +357,17 @@ impl App {
             rect((ix + iw / 2 - pw / 2).clamp(m, w - m - pw), if top { m + ih0 + px(12.0) } else { h - m - ih0 - px(12.0) - ph }, pw, ph),
             rect(ix, if top { m - off } else { h - m - ih + off }, iw, ih),
             {
-                let n = self.switch.as_ref().map_or(1, |s| s.0.len().clamp(1, 10)) as f32;
-                let (zw, zh) = (px(16.0 + 88.0 * n), px(130.0));
-                rect((w - zw) / 2, (h - zh) / 2, zw, zh)
+                let n = self.switch.as_ref().map_or(1, |s| s.0.len().clamp(1, SW_MAX)) as f32;
+                let (zw, zh) = (px(16.0 + SW_CARD * n), px(SW_H));
+                // La miniatura de la barra sale arriba de su icono; Alt+Tab, al centro.
+                let icon = self.peek.and_then(|i| self.slots().into_iter().find(|s| s.0 == i));
+                match icon {
+                    Some((_, sx)) => {
+                        let cx = bx + ((sx + draw::SLOT / 2.0) * kb) as i32;
+                        rect((cx - zw / 2).clamp(m, w - m - zw), h - m - bh + off - px(10.0) - zh, zw, zh)
+                    }
+                    None => rect((w - zw) / 2, (h - zh) / 2, zw, zh),
+                }
             },
         ]
     }
@@ -483,6 +502,18 @@ fn act(a: Act) {
     match a {
         Act::None | Act::Search => _ = with(|a| a.pop = Pop::None),
         Act::Inside | Act::Slide(_) => {}
+        Act::Peek(n) => {
+            let win = with(|a| a.switch.as_ref().and_then(|s| s.0.get(n)).map(|w| w.0)).flatten();
+            peek(None);
+            if let Some(x) = win {
+                unsafe {
+                    if IsIconic(hw(x)).as_bool() {
+                        _ = ShowWindowAsync(hw(x), SW_RESTORE);
+                    }
+                    _ = SetForegroundWindow(hw(x));
+                }
+            }
+        }
         Act::Start => {
             // Pulsar el botón ya le quitó el foco a Inicio y lo cerró: no hay que reabrirlo.
             let on = with(|a| !a.open && a.closed.elapsed() > Duration::from_millis(200));
@@ -678,6 +709,38 @@ fn reserve(h: HWND, edge: u32, size: i32, now: &AtomicIsize) {
     }
 }
 
+/// Suelta las miniaturas de DWM.
+fn unthumb(a: &mut App) {
+    for t in a.thumbs.drain(..).filter(|t| *t != 0) {
+        unsafe { _ = DwmUnregisterThumbnail(t) };
+    }
+}
+
+/// Muestra las ventanas del programa `target` arriba de su icono, o esconde la miniatura.
+fn peek(target: Option<usize>) {
+    let Some(Some((h, on))) = with(|a| {
+        // Alt+Tab abierto no se toca; sin cambios, tampoco.
+        if (a.peek.is_none() && a.switch.is_some()) || a.peek == target {
+            return None;
+        }
+        unthumb(a);
+        a.peek = target;
+        a.switch = target.map(|i| {
+            let t = &a.tasks[i];
+            let l: Vec<(isize, String)> = t.wins.iter().map(|w| (*w, t.id.clone())).collect();
+            let to = a.sw.hwnd;
+            a.thumbs = l.iter().map(|w| unsafe { DwmRegisterThumbnail(to, hw(w.0)) }.unwrap_or(0)).collect();
+            (l, 0)
+        });
+        a.sw.mouse = (-1.0, -1.0);
+        Some((a.sw.hwnd, target.is_some()))
+    }) else {
+        return;
+    };
+    place();
+    unsafe { _ = ShowWindow(h, if on { SW_SHOWNA } else { SW_HIDE }) };
+}
+
 /// Ventanas de apps, de la más reciente a la más vieja (orden Z).
 fn recent(ids: &mut HashMap<isize, String>) -> Vec<(isize, String)> {
     let mut z = vec![];
@@ -825,6 +888,7 @@ fn tick() {
             a.refresh_panel();
         }
         let changed = std::mem::replace(&mut a.covered, full) != full;
+        a.free = isla_free(a);
         let rects = a.layout();
         let px = |v: f32| (v * a.k).round() as i32;
         let low = (px(MARGIN) + (BAR_H * a.k * a.cfg.v[cfg::BARRA] / 100.0) as i32 - native_height()).max(0);
@@ -860,6 +924,34 @@ fn tick() {
     reserve(panes[0], ABE_BOTTOM, low, &LOW);
     if changed {
         hook(!full);
+    }
+}
+
+/// ¿Hay que dejar la isla abierta? Sí con el escritorio al frente o si ninguna ventana
+/// (sin minimizar) toca el lugar que ocupa abierta.
+fn isla_free(a: &App) -> bool {
+    unsafe {
+        if matches!(shell::class(GetForegroundWindow()).as_str(), "Progman" | "WorkerW") {
+            return true;
+        }
+        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let ki = a.k * a.cfg.v[cfg::ISLAK] / 100.0;
+        let (iw, ih, m) = ((ISLA_W * ki) as i32, (ISLA_H * ki) as i32, (MARGIN * a.k) as i32);
+        let x = match &a.cfg.isla[1..] {
+            "l" => m,
+            "r" => w - m - iw,
+            _ => (w - iw) / 2,
+        };
+        let y = if a.cfg.isla.starts_with('t') { m } else { h - m - ih };
+        !a.tasks.iter().flat_map(|t| &t.wins).any(|&v| {
+            let mut q = RECT::default();
+            !IsIconic(hw(v)).as_bool()
+                && GetWindowRect(hw(v), &mut q).is_ok()
+                && q.left < x + iw
+                && q.right > x
+                && q.top < y + ih
+                && q.bottom > y
+        })
     }
 }
 
@@ -1167,8 +1259,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
             }
             p.mouse = point(p);
             p.paint();
+            if is_bar && a.hovered_task() != a.peek {
+                unsafe { SetTimer(Some(hwnd), PEEK, if a.peek.is_some() { 120 } else { 400 }, None) };
+            }
         }),
         WM_MOUSELEAVE => _ = with(|a| {
+            if is_bar || hwnd == a.sw.hwnd {
+                unsafe { SetTimer(Some(hw(BAR.load(Relaxed))), PEEK, 250, None) };
+            }
             if is_isl {
                 kick(); // la isla se esconde
             }
@@ -1295,9 +1393,16 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
             });
             kick();
         }
+        WM_TIMER if w.0 == PEEK => {
+            unsafe { _ = KillTimer(Some(hwnd), PEEK) };
+            // Sobre otro icono abierto: su miniatura. Sobre la miniatura: se queda. Si no, se va.
+            let want = with(|a| a.hovered_task().or(a.peek.filter(|_| a.sw.mouse.0 >= 0.0))).flatten();
+            peek(want);
+        }
         WM_TIMER => tick(),
         WM_DISPLAYCHANGE if is_bar => place(),
         SWITCH => {
+            peek(None); // Alt+Tab manda sobre la miniatura de la barra
             let back = w.0 == 1;
             let h = with(|a| {
                 match &mut a.switch {
@@ -1312,6 +1417,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
                             n if back => n - 1,
                             _ => 1,
                         };
+                        let to = a.sw.hwnd;
+                        a.thumbs = l.iter().map(|w| unsafe { DwmRegisterThumbnail(to, hw(w.0)) }.unwrap_or(0)).collect();
                         a.switch = Some((l, i));
                     }
                 }
@@ -1323,7 +1430,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
             }
         }
         COMMIT | CANCEL => {
-            let pick = with(|a| a.switch.take().map(|(l, i)| (a.sw.hwnd, l.get(i).map(|x| x.0))));
+            let pick = with(|a| {
+                unthumb(a);
+                a.switch.take().map(|(l, i)| (a.sw.hwnd, l.get(i).map(|x| x.0)))
+            });
             if let Some(Some((h, win))) = pick {
                 unsafe {
                     _ = ShowWindow(h, SW_HIDE);
@@ -1491,6 +1601,9 @@ fn run(preview: bool) -> Result<()> {
             bounce: None,
             switch: None,
             sw: Pane::new(sw),
+            thumbs: vec![],
+            free: false,
+            peek: None,
         };
         app.start.k = app.k * app.sizes[cfg::START] / 100.0;
         app.scan();
