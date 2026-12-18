@@ -1,0 +1,13 @@
+# Se aplica solo al guardar.
+# Desenfoque, de 0 a 40
+desenfoque=14
+# Fuerza del tono, de 0 a 100: 0 es vidrio limpio
+fuerza=18
+# Brillo del borde, de 0 a 100
+brillo=70
+# Viveza de los colores de atrás, de 0 a 200: 100 es normal
+viveza=140
+# Color del tono: matiz de 0 a 360, saturación y luz de 0 a 100
+matiz=220
+saturacion=25
+luz=12

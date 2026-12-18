@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Boceto · barra globo</title>
+<style>
+  :root {
+    /* Un solo material para todo: barra, cajón, menús, globitos. */
+    --vidrio: rgba(28, 30, 40, .38);
+    --borde: rgba(255, 255, 255, .16);
+    --brillo: inset 0 1px 0 rgba(255, 255, 255, .18);
+    --desenfoque: blur(18px) saturate(150%);
+    --texto: #eef0f6;
+    --suave: #a9adbd;
+    --acento: #7fb2ff;
+    --curva: cubic-bezier(.22, .9, .3, 1);
+    --resorte: cubic-bezier(.3, 1.45, .5, 1);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 1fr 380px; background: #0d0e13; color: var(--texto); font: 14px/1.45 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+  #zona { position: relative; overflow: hidden; display: grid; place-items: center; }
+  #escena {
+    position: absolute; width: 1366px; height: 768px; transform-origin: 0 0; overflow: hidden; border-radius: 10px;
+    background:
+      radial-gradient(900px 500px at 25% 25%, #3e5ea8 0%, transparent 60%),
+      radial-gradient(700px 500px at 80% 70%, #8a3f7d 0%, transparent 60%),
+      radial-gradient(600px 400px at 60% 20%, #2e8a8a 0%, transparent 60%),
+      linear-gradient(160deg, #1c2340, #241a33);
+  }
+  .vidrio { background: var(--vidrio); border: 1px solid var(--borde); box-shadow: var(--brillo), 0 2px 9px rgba(0,0,0,.26), 0 0 1px rgba(0,0,0,.35); backdrop-filter: var(--desenfoque); -webkit-backdrop-filter: var(--desenfoque); }
+
+  /* Barra globo */
+  #barra { position: absolute; left: var(--x, 50%); bottom: 14px; height: 56px; border-radius: 28px; display: flex; align-items: center; gap: 2px; padding: 0 6px; transform: translate(var(--tx, -50%), 0); white-space: nowrap; }
+  #barra.oculta { transform: translate(var(--tx, -50%), 90px); opacity: 0; }
+  #barra.recibe { border-color: var(--acento); box-shadow: var(--brillo), 0 0 0 3px rgba(127,178,255,.25), 0 2px 9px rgba(0,0,0,.26); }
+  /* Isla de arriba: bandeja y reloj */
+  #isla { position: absolute; left: var(--x, 50%); top: var(--y, 14px); height: 48px; border-radius: 24px; display: flex; align-items: center; padding: 0 4px; transform: translate(var(--tx, -50%), 0); }
+  #isla.oculta { transform: translate(var(--tx, -50%), var(--esconde, -80px)); opacity: 0; }
+  /* La flechita apunta hacia donde se abre el panel; al abrirlo se da vuelta. */
+  #flecha svg { transition: transform .2s; }
+  #isla.arriba #flecha svg, #isla:not(.arriba) #flecha.encendido svg { transform: rotate(180deg); }
+  #isla.arriba #flecha.encendido svg { transform: none; }
+  /* Resaltados con el mismo redondeo que la píldora (28 − 6 = 22; 24 − 4 = 20): no se cortan en las puntas. */
+  .ico { width: 44px; height: 44px; margin: 0 2px; flex: none; border-radius: 22px; display: grid; place-items: center; position: relative; transform-origin: 50% 70%; cursor: default; }
+  .ico:hover { background: rgba(255,255,255,.10); }
+  .ico .app { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: 13px; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.35); }
+  .ico .punto { position: absolute; bottom: 2px; width: 6px; height: 3px; border-radius: 2px; background: var(--suave); opacity: 0; transition: opacity .18s, width .18s; }
+  .ico.abierta .punto { opacity: 1; }
+  .ico.activa .punto { width: 16px; background: var(--acento); }
+  .ico.pide { animation: pide .6s ease-in-out 2; }
+  @keyframes pide { 50% { transform: translateY(-6px); } }
+  .slot { overflow: hidden; flex: none; width: 48px; display: flex; justify-content: center; }
+  #inicio .app { background: conic-gradient(from 45deg, #6aa8ff, #9a7cff, #6aa8ff); border-radius: 7px; }
+  /* Movimiento de los iconos: se levantan al pasar, se hunden al tocar, rebotan al abrir. */
+  .ico .app, .bt svg, #cajonBtn svg { transition: transform .22s var(--resorte); }
+  .ico:hover .app { transform: translateY(-3px) scale(1.1); }
+  .ico:active .app, .bt:active svg, #cajonBtn:active svg { transform: scale(.88); transition-duration: .08s; }
+  #inicio:hover .app { transform: rotate(45deg) scale(1.08); }
+  .bt:hover svg { transform: scale(1.14); }
+  #cajonBtn:hover svg { transform: scaleX(1.25); }
+  #cajonBtn.encendido svg { transform: scaleX(.8); }
+  #parlante:hover svg path:last-child { animation: ondas .7s ease-in-out infinite alternate; }
+  @keyframes ondas { to { opacity: .35; } }
+  #red:hover svg rect { animation: red .9s ease-in-out infinite; }
+  @keyframes red { 50% { opacity: .5; } }
+  .ico .punto { transition: opacity .18s, width .25s var(--resorte); }
+  body.quieto *, body.quieto *::after { animation: none !important; transition-duration: .12s !important; }
+  body.quieto .ico:hover .app, body.quieto .bt:hover svg { transform: none; }
+  #cajonBtn { width: 44px; margin: 0 2px; flex: none; height: 44px; border-radius: 22px; display: grid; place-items: center; position: relative; color: var(--suave); }
+  #cajonBtn:hover, #cajonBtn.encendido { background: rgba(255,255,255,.12); color: var(--texto); }
+  #cajonBtn svg { width: 16px; height: 16px; }
+  /* Rayita bajo ⇆ cuando hay algo abierto adentro */
+  #cajonBtn::after { content: ''; position: absolute; bottom: 2px; width: 6px; height: 3px; border-radius: 2px; background: var(--suave); opacity: 0; transition: opacity .18s; }
+  #cajonBtn.hay::after { opacity: 1; }
+  #cajon .ico { cursor: pointer; }
+  #bandeja { display: flex; align-items: center; gap: 2px; }
+  .bt { height: 40px; min-width: 40px; padding: 0 10px; border-radius: 20px; display: grid; place-items: center; color: var(--texto); font-size: 12px; }
+  .bt:hover, .bt.encendido { background: rgba(255,255,255,.12); }
+  .bt svg { width: 16px; height: 16px; }
+  #reloj { line-height: 1.15; text-align: right; padding: 0 10px; }
+
+  /* Cajón: sale del costado de la barra */
+  /* El cajón vive dentro de la barra: al abrir, la píldora entera crece y se mantiene en su lugar (centrada o pegada al borde). */
+  #cajon { order: var(--oc, 1); height: 48px; display: flex; align-items: center; overflow: hidden; width: 0; opacity: 0; padding: 0; flex: none; }
+  #cajon.izq { flex-direction: row-reverse; }
+  #cajon.der { flex-direction: row; }
+  #inicio { order: var(--oi, 0); }
+  #cajonBtn { order: 2; }
+  #fijos { order: 5; }
+  #cajon .ico { transform: scale(.4); opacity: 0; }
+
+  /* Ventanas emergentes */
+  .pop { position: absolute; border-radius: 16px; padding: 14px; opacity: 0; transform: translateY(-10px) scale(.98); pointer-events: none; }
+  .pop.abajo { transform: translateY(10px) scale(.98); }
+  .pop.ver { opacity: 1; transform: none; pointer-events: auto; }
+  #globito { position: absolute; padding: 6px 10px; border-radius: 9px; font-size: 12px; opacity: 0; pointer-events: none; transform: translateY(4px); }
+  #globito.ver { opacity: 1; transform: none; }
+  .buscar { height: 36px; border-radius: 18px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); display: flex; align-items: center; padding: 0 14px; color: var(--suave); font-size: 13px; }
+  .grillaInicio { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+  .grillaInicio > div { display: grid; justify-items: center; gap: 4px; padding: 8px 0; border-radius: 10px; font-size: 11px; color: var(--suave); }
+  .grillaInicio > div:hover { background: rgba(255,255,255,.08); }
+  .grillaInicio .app { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; color: #fff; }
+  .reciente { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; font-size: 13px; }
+  .reciente:hover { background: rgba(255,255,255,.08); }
+  .reciente span { width: 22px; height: 26px; border-radius: 4px; background: rgba(255,255,255,.18); }
+  .reciente small { color: var(--suave); }
+  .pie { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1); font-size: 13px; }
+  .pie > div:first-child { display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(135deg, #6aa8ff, #9a7cff); }
+  .grilla { display: grid; grid-template-columns: repeat(4, 36px); gap: 6px; }
+  .grilla .mini { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; }
+  .grilla .mini:hover { background: rgba(255,255,255,.12); }
+  .fila { display: grid; grid-template-columns: 28px 1fr 34px; align-items: center; gap: 10px; margin: 8px 0; font-size: 12px; }
+  .riel { height: 4px; border-radius: 2px; background: rgba(255,255,255,.2); position: relative; }
+  .riel i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--acento); }
+  .riel b { position: absolute; top: -6px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transform: translateX(-50%); }
+  .titulo { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+  .chico { color: var(--suave); font-size: 12px; }
+  .cal { display: grid; grid-template-columns: repeat(7, 30px); gap: 2px; text-align: center; font-size: 12px; }
+  .cal span { height: 28px; display: grid; place-items: center; border-radius: 50%; }
+  .cal .hoy { background: var(--acento); color: #0b1020; font-weight: 700; }
+  .cal .gris { color: #6d7184; }
+
+  #escritorio { position: absolute; left: 24px; top: 110px; display: grid; gap: 14px; }
+  .acceso { width: 84px; display: grid; justify-items: center; gap: 6px; font-size: 12px; text-shadow: 0 1px 2px #000; cursor: grab; border-radius: 8px; padding: 6px 0; position: relative; user-select: none; touch-action: none; }
+  .acceso:hover { background: rgba(255,255,255,.1); }
+  .acceso .app { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; font-weight: 700; color: #fff; }
+  .acceso.anclado::after { content: ''; position: absolute; top: 4px; right: 18px; width: 9px; height: 9px; border-radius: 50%; background: var(--acento); box-shadow: 0 0 0 2px rgba(0,0,0,.4); }
+  #fantasma { position: absolute; z-index: 60; pointer-events: none; transform: translate(-50%, -50%) scale(1.12); filter: drop-shadow(0 6px 10px rgba(0,0,0,.45)); }
+  #fantasma .app { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; color: #fff; }
+  .hueco { width: 0; height: 44px; flex: none; border-radius: 12px; background: rgba(127,178,255,.16); border: 1px dashed rgba(127,178,255,.7); }
+  #cajon .ico { touch-action: none; }
+  #menuCtx { position: absolute; border-radius: 10px; padding: 4px; display: none; z-index: 55; }
+  #menuCtx div { padding: 7px 12px; border-radius: 6px; font-size: 13px; cursor: default; }
+  #menuCtx div:hover { background: rgba(255,255,255,.12); }
+  #juego { position: absolute; inset: 0; background: linear-gradient(135deg, #10301c, #0a1a10); display: none; place-items: center; font-size: 28px; color: #9fe0b0; letter-spacing: .1em; }
+  #cursor { position: absolute; left: 683px; top: 400px; width: 22px; height: 22px; pointer-events: none; z-index: 50; transition: left .5s var(--curva), top .5s var(--curva); filter: drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
+  #cursor.toca svg { transform: scale(.85); }
+  #nota { position: absolute; left: 24px; top: 20px; padding: 10px 14px; border-radius: 12px; font-size: 13px; max-width: 520px; opacity: 0; transition: opacity .2s; }
+  #nota.ver { opacity: 1; }
+
+  /* Panel lateral */
+  aside { border-left: 1px solid #22242e; padding: 18px; overflow: auto; background: #12131a; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--suave); margin: 18px 0 8px; font-weight: 600; }
+  .opc { display: flex; flex-wrap: wrap; gap: 6px; }
+  button.b { background: #1d1f29; color: var(--texto); border: 1px solid #2c2f3d; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+  button.b:hover { border-color: #4a5068; }
+  button.b.on { background: #2a3a5c; border-color: var(--acento); }
+  button.b:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+  #escenas { display: grid; gap: 6px; }
+  #escenas button { width: 100%; }
+  #escenas small { display: block; color: var(--suave); }
+  #tiempos { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+  #tiempos li { display: grid; grid-template-columns: 64px 1fr; gap: 8px; padding: 5px 8px; border-radius: 6px; color: var(--suave); }
+  #tiempos li b { color: var(--texto); font-variant-numeric: tabular-nums; font-weight: 600; }
+  #tiempos li.ahora { background: #1f2a44; color: var(--texto); }
+  #tiempos li.hecho { color: #7d8296; }
+  .desc { color: var(--suave); font-size: 13px; margin: 6px 0 0; }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; grid-template-rows: 56vw auto; height: auto; } aside { border-left: 0; border-top: 1px solid #22242e; } }
+</style>
+</head>
+<body>
+<div id="zona">
+  <div id="escena">
+    <div id="juego">JUEGO EN PANTALLA COMPLETA</div>
+    <div id="escritorio" aria-label="Accesos directos del escritorio"></div>
+    <div id="menuCtx" class="vidrio"><div id="ctxAnclar">Anclar a la barra</div><div id="ctxConfig">Configuración de la barra…</div></div>
+    <div id="popConfig" class="pop vidrio" style="width:460px"><div style="display:flex;justify-content:space-between;align-items:center"><div class="titulo" style="font-size:15px;margin:0">Configuración</div><div class="bt" id="cerrarConfig" title="Cerrar">✕</div></div></div>
+    <div id="nota" class="vidrio"></div>
+
+    <div id="barra" class="vidrio" aria-label="Barra de tareas">
+      <div id="cajon" class="vidrio izq" aria-label="Programas anclados"></div>
+      <div class="ico" id="inicio" title="Inicio"><div class="app"></div></div>
+      <div id="fijos" style="display:flex"></div>
+      <div id="cajonBtn" aria-label="Mostrar anclados">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 4 2 8l4 4M10 4l4 4-4 4"/></svg>
+        
+      </div>
+    </div>
+
+    <div id="isla" class="vidrio" aria-label="Bandeja">
+      <div id="bandeja">
+        <div class="bt" id="flecha" title="Iconos ocultos"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m4 10 4-4 4 4"/></svg></div>
+        <div class="bt" id="red" title="Red: conectada"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M5 14h6M8 11v3"/></svg></div>
+        <div class="bt" id="parlante" title="Volumen: 100%"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2 6h3l4-3v10L5 10H2z"/><path d="M11.5 5.5a3.5 3.5 0 0 1 0 5M13 3.5a6 6 0 0 1 0 9" stroke-linecap="round"/></svg></div>
+        <div class="bt" id="reloj" title="jueves, 17 de diciembre"><div>21:40<br><span class="chico">17/12/2026</span></div></div>
+      </div>
+    </div>
+
+    <div id="popOcultos" class="pop vidrio"><div class="titulo">Iconos ocultos</div><div class="grilla" id="gOcultos"></div></div>
+    <div id="popMezcla" class="pop vidrio" style="width:300px">
+      <div class="titulo">Mezclador</div>
+      <div class="fila"><span>🔊</span><div class="riel"><i style="width:100%"></i><b style="left:100%"></b></div><span>100</span></div>
+      <div class="chico" style="margin-top:10px">Por aplicación</div>
+      <div id="mezclaApps"></div>
+      <div style="display:flex;gap:6px;margin-top:10px">
+        <div class="bt" style="background:rgba(255,255,255,.08);font-size:12px">Salida: Altavoces ▾</div>
+        <div class="bt" style="background:rgba(255,255,255,.08);font-size:12px">Espacial: no ▾</div>
+      </div>
+    </div>
+    <div id="popCal" class="pop vidrio"><div class="titulo">diciembre de 2026</div><div class="cal" id="cal"></div></div>
+    <div id="popRed" class="pop vidrio" style="width:220px"><div class="titulo">Ethernet</div><div class="chico">Conectado · clic derecho abre Configuración de red</div></div>
+    <div id="popInicio" class="pop abajo vidrio" style="width:560px;padding:18px 22px">
+      <div class="buscar">Buscar programas, ajustes y archivos</div>
+      <div class="titulo" style="margin-top:14px">Anclados</div>
+      <div class="grillaInicio" id="gInicio"></div>
+      <div class="titulo" style="margin-top:14px">Recientes</div>
+      <div class="reciente"><span></span>Archivo reciente 1<small>hace 5 min</small></div>
+      <div class="reciente"><span></span>Archivo reciente 2<small>hace 1 h</small></div>
+      <div class="pie"><div><span class="avatar"></span>Usuario</div><div class="bt" title="Apagar"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2v6M4.5 4.5a5 5 0 1 0 7 0"/></svg></div></div>
+    </div>
+    <div id="globito" class="vidrio"></div>
+
+    <div id="cursor"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 2l16 9-7 2-3 7z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg></div>
+  </div>
+</div>
+
+<aside>
+  <h1>Barra globo · boceto</h1>
+  <p class="desc">Todo usa el mismo vidrio. Elegí una escena para verla con sus tiempos, o tocá la barra vos: hacé clic en Inicio y en ⇆, tocá los iconos de la isla de arriba y usá los botones de prueba.</p>
+
+  <h2>Velocidad</h2>
+  <div class="opc" id="vel">
+    <button class="b on" data-v="1">Normal</button>
+    <button class="b" data-v="0.25">Cámara lenta ×4</button>
+    <button class="b" id="menos">Menos movimiento</button>
+  </div>
+
+  <div id="config">
+  <h2>Configuración (así sería en el programa)</h2>
+  <p class="desc" style="margin:0 0 10px">En el programa se abre con clic derecho sobre la barra o la isla → Configuración de la barra. Probalo en la escena.</p>
+  <p class="desc" style="margin:0 0 8px">Isla (bandeja y reloj)</p>
+  <div class="opc" id="posIsla">
+    <button class="b" data-p="tl">Arriba izq.</button>
+    <button class="b on" data-p="tc">Arriba centro</button>
+    <button class="b" data-p="tr">Arriba der.</button>
+    <button class="b" data-p="bl">Abajo izq.</button>
+    <button class="b" data-p="br">Abajo der.</button>
+  </div>
+  <p class="desc" style="margin:12px 0 8px">Barra (Inicio y ⇆)</p>
+  <div class="opc" id="posBarra">
+    <button class="b" data-p="bl">Abajo izq.</button>
+    <button class="b on" data-p="bc">Abajo centro</button>
+    <button class="b" data-p="br">Abajo der.</button>
+  </div>
+  <p class="desc" id="posAviso" style="margin:8px 0 0"></p>
+  <p class="desc" style="margin:12px 0 8px">Orden en la barra</p>
+  <div class="opc" id="orden">
+    <button class="b on" data-p="IB">Inicio · ⇆</button>
+    <button class="b" data-p="BI">⇆ · Inicio</button>
+  </div>
+  <p class="desc" style="margin:12px 0 8px">El cajón ⇆ abre hacia</p>
+  <div class="opc" id="lado">
+    <button class="b on" data-l="izq">Izquierda</button>
+    <button class="b" data-l="der">Derecha</button>
+  </div>
+  <p class="desc" id="ladoAviso" style="margin:8px 0 0"></p>
+  </div>
+  <div id="configLugar"></div>
+
+  <h2>Escenas</h2>
+  <div id="escenas"></div>
+
+  <h2>Prueba libre</h2>
+  <div class="opc">
+    <button class="b" id="pAnclar">Anclar uno</button>
+    <button class="b" id="pQuitar">Desanclar uno</button>
+    <button class="b" id="pAbrir">Abrir programa</button>
+    <button class="b" id="pJuego">Juego ON/OFF</button>
+    <button class="b" id="pReset">Reiniciar</button>
+  </div>
+
+  <h2 id="tTitulo">Tiempos</h2>
+  <ol id="tiempos"></ol>
+  <p class="desc" id="tDesc"></p>
+</aside>
+
+<script>
+const $ = s => document.querySelector(s);
+const escena = $('#escena'), barra = $('#barra'), fijos = $('#fijos'), cajon = $('#cajon'), cajonBtn = $('#cajonBtn');
+const cursor = $('#cursor'), globito = $('#globito'), nota = $('#nota');
+
+// ---------- Escala de la escena ----------
+let escala = 1;
+function ajustar() {
+  const z = $('#zona').getBoundingClientRect();
+  escala = Math.min((z.width - 24) / 1366, (z.height - 24) / 768);
+  escena.style.transform = `scale(${escala})`;
+  escena.style.left = (z.width - 1366 * escala) / 2 + 'px';
+  escena.style.top = (z.height - 768 * escala) / 2 + 'px';
+}
+addEventListener('resize', ajustar); ajustar();
+
+// ---------- Tiempo ----------
+let vel = 1, menos = false, corrida = 0;
+const T = ms => (menos ? Math.min(ms, 120) : ms) / vel;
+const espera = (ms, id) => new Promise((ok, no) => setTimeout(() => id === corrida ? ok() : no('cancelada'), T(ms)));
+function tr(el, props, ms, curva = 'var(--curva)', demora = 0) {
+  el.style.transition = props.split(',').map(p => `${p.trim()} ${T(ms)}ms ${curva} ${T(demora)}ms`).join(',');
+}
+
+// ---------- Apps de ejemplo (genéricas) ----------
+const colores = ['#e0624f', '#4f9de0', '#53b86a', '#c58b2b', '#9a6ad8', '#d6528f', '#2fa6a0', '#7b8bd9', '#d98a4f', '#5aa0c9', '#b4c24a', '#c46262'];
+let siguiente = 0;
+function nuevaApp() { const n = siguiente++; return { id: n, letra: String.fromCharCode(65 + n % 26), color: colores[n % colores.length] }; }
+function icono(app) {
+  const d = document.createElement('div');
+  d.className = 'ico'; d.dataset.id = app.id; d.title = 'Programa ' + app.letra;
+  d.innerHTML = `<div class="app" style="background:${app.color}">${app.letra}</div><div class="punto"></div>`;
+  d.addEventListener('mouseenter', () => mostrarGlobito(d, 'Programa ' + app.letra));
+  d.addEventListener('mouseleave', ocultarGlobito);
+  d.addEventListener('click', () => { if (d.parentElement === cajon && !arrastro) lanzar(app); });
+  return d;
+}
+
+// ---------- Estado ----------
+// La barra muestra solo lo abierto; todo lo anclado vive en el cajón ⇆.
+let lado = 'izq', anclados = [], abiertos = [];
+const enCajon = () => anclados.concat(abiertos.filter(a => !anclados.includes(a)));
+
+function dibujar(ms = 260) {
+  const quiero = []; // la barra muestra solo Inicio y ⇆
+  marcarAccesos();
+  $('#gInicio').innerHTML = anclados.slice(0, 12).map(x => `<div><span class="app" style="background:${x.color}">${x.letra}</span>Programa ${x.letra}</div>`).join('') || '<span class="chico">Nada anclado</span>';
+  cajonBtn.classList.toggle('hay', abiertos.length > 0);
+  const ids = new Set(quiero.map(a => String(a.id)));
+  // Se van: se achican hasta 0 y la barra se acorta sola.
+  [...fijos.children].forEach(s => {
+    if (!ids.has(s.dataset.id) && !s.saliendo) {
+      s.saliendo = true;
+      tr(s.firstChild, 'transform, opacity', 160);
+      s.firstChild.style.transform = 'scale(0)'; s.firstChild.style.opacity = 0;
+      tr(s, 'width', ms, 'var(--curva)', 60); s.style.width = '0px';
+      setTimeout(() => s.remove(), T(ms + 80));
+    }
+  });
+  // Llegan: la ranura crece (la barra se agranda) y el icono rebota adentro.
+  quiero.forEach((a, i) => {
+    let s = fijos.querySelector(`.slot[data-id="${a.id}"]`);
+    if (!s) {
+      s = document.createElement('div'); s.className = 'slot'; s.dataset.id = a.id; s.style.width = '0px';
+      const ic = icono(a); ic.style.transform = 'scale(0)'; ic.style.opacity = 0; s.append(ic);
+      fijos.insertBefore(s, fijos.children[i] || null);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        tr(s, 'width', ms); s.style.width = '48px';
+        tr(ic, 'transform, opacity', 220, 'var(--resorte)', 60); ic.style.transform = 'scale(1)'; ic.style.opacity = 1;
+      }));
+    }
+    s.firstChild.classList.toggle('abierta', abiertos.includes(a));
+  });
+  if (cajonAbierto) llenarCajon(false);
+}
+
+// ---------- Cajón ----------
+let cajonAbierto = false, intento = null, cierre = null;
+function llenarCajon(animar = true) {
+  const lista = enCajon(), ids = new Set(lista.map(a => String(a.id)));
+  cajon.className = ladoReal(); ordenar();
+  cajon.querySelector('.chico')?.remove();
+  // Desanclado: el icono se encoge y después se cierra su lugar.
+  [...cajon.querySelectorAll('.ico')].forEach(ic => {
+    if (ids.has(ic.dataset.id) || ic.saliendo) return;
+    ic.saliendo = true; tr(ic, 'transform, opacity, width, margin', 160);
+    ic.style.transform = 'scale(0)'; ic.style.opacity = 0; ic.style.width = '0px'; ic.style.margin = '0';
+    setTimeout(() => ic.remove(), T(200));
+  });
+  lista.forEach((a, i) => {
+    let ic = cajon.querySelector(`.ico[data-id="${a.id}"]`);
+    const nuevo = !ic;
+    if (nuevo) { ic = icono(a); cajon.append(ic); }
+    ic.classList.toggle('abierta', abiertos.includes(a));
+    if (animar || nuevo) {
+      tr(ic, 'transform, opacity', 200, 'var(--resorte)', animar ? 40 + i * 25 : 60);
+      requestAnimationFrame(() => requestAnimationFrame(() => { ic.style.transform = 'scale(1)'; ic.style.opacity = 1; }));
+    }
+  });
+  lista.forEach(a => { const ic = cajon.querySelector(`.ico[data-id="${a.id}"]`); if (ic) cajon.append(ic); });
+  if (!lista.length) { const v = document.createElement('div'); v.className = 'chico'; v.style.padding = '0 18px'; v.textContent = 'Nada anclado todavía'; cajon.append(v); }
+  const w = lista.length ? lista.length * 48 + 8 : 170;
+  tr(cajon, 'width, opacity', animar ? 280 : 240); cajon.style.width = w + 'px'; cajon.style.opacity = 1; cajon.style.padding = '0 4px';
+}
+function abrirCajon() { cajonAbierto = true; cajonBtn.classList.add('encendido'); llenarCajon(true); }
+function cerrarCajon() {
+  cajonAbierto = false; cajonBtn.classList.remove('encendido');
+  [...cajon.children].forEach(ic => { tr(ic, 'transform, opacity', 120); ic.style.transform = 'scale(.4)'; ic.style.opacity = 0; });
+  tr(cajon, 'width, opacity, padding', 220, 'var(--curva)', 60); cajon.style.width = '0px'; cajon.style.opacity = 0; cajon.style.padding = '0';
+}
+// Se abre y cierra solo con clic; tocar afuera o elegir un programa lo cierra.
+cajonBtn.addEventListener('click', () => { ocultarGlobito(); cerrarPaneles(); cajonAbierto ? cerrarCajon() : abrirCajon(); });
+escena.addEventListener('mousedown', e => { if (cajonAbierto && !e.target.closest('#cajon, #cajonBtn')) cerrarCajon(); });
+function lanzar(app) {
+  if (!abiertos.includes(app)) abiertos.push(app);
+  document.querySelectorAll('.ico.activa').forEach(i => i.classList.remove('activa'));
+  dibujar(); cajon.querySelector(`.ico[data-id="${app.id}"]`)?.classList.add('activa');
+  cajon.querySelector(`.ico[data-id="${app.id}"] .app`)?.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-9px)' }, { transform: 'translateY(0)' }, { transform: 'translateY(-3px)' }, { transform: 'translateY(0)' }], { duration: T(480), easing: 'ease-out' });
+  setTimeout(cerrarCajon, T(260));
+}
+const latir = () => cajonBtn.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.2)' }, { transform: 'scale(1)' }], T(300));
+
+// ---------- Globitos y paneles ----------
+let globitoT = null;
+function rectEn(el) {
+  const r = el.getBoundingClientRect(), s = escena.getBoundingClientRect();
+  return { l: (r.left - s.left) / escala, t: (r.top - s.top) / escala, r: (r.right - s.left) / escala, b: (r.bottom - s.top) / escala };
+}
+function posicion(el) {
+  const r = el.getBoundingClientRect(), s = escena.getBoundingClientRect();
+  return { x: (r.left + r.width / 2 - s.left) / escala, y: (r.top - s.top) / escala };
+}
+function mostrarGlobito(el, texto, demora = 400) {
+  clearTimeout(globitoT);
+  globitoT = setTimeout(() => {
+    globito.textContent = texto; const p = posicion(el);
+    // Arriba en la isla, el globito sale debajo; abajo en la barra, encima.
+    globito.style.left = Math.max(8, p.x - globito.offsetWidth / 2) + 'px'; globito.style.top = (p.y < 384 ? p.y + el.offsetHeight + 10 : p.y - 40) + 'px';
+    tr(globito, 'opacity, transform', 120); globito.classList.add('ver');
+  }, T(demora));
+}
+function ocultarGlobito() { clearTimeout(globitoT); tr(globito, 'opacity, transform', 90); globito.classList.remove('ver'); }
+['flecha', 'red', 'parlante', 'reloj'].forEach(id => {
+  const el = $('#' + id);
+  el.addEventListener('mouseenter', () => mostrarGlobito(el, el.title));
+  el.addEventListener('mouseleave', ocultarGlobito);
+  el.addEventListener('click', () => alternar(id));
+});
+const paneles = { flecha: '#popOcultos', red: '#popRed', parlante: '#popMezcla', reloj: '#popCal', inicio: '#popInicio' };
+let abierto = null;
+function alternar(id) {
+  ocultarGlobito();
+  const yaEra = abierto === id;
+  cerrarPaneles();
+  if (yaEra) return;
+  const p = $(paneles[id]), b = $('#' + id), pos = posicion(b), r = rectEn(b.closest('#isla, #barra'));
+  b.classList.add('encendido'); abierto = id;
+  p.style.left = Math.max(12, Math.min(1366 - p.offsetWidth - 12, pos.x - p.offsetWidth / 2)) + 'px';
+  // Abre hacia el centro de la pantalla: desde arriba baja, desde abajo sube.
+  const deArriba = r.t < 384;
+  p.classList.toggle('abajo', !deArriba);
+  p.style.top = (deArriba ? r.b + 10 : r.t - p.offsetHeight - 10) + 'px';
+  tr(p, 'opacity, transform', 220); p.classList.add('ver');
+}
+function cerrarPaneles() {
+  Object.entries(paneles).forEach(([id, sel]) => { $('#' + id).classList.remove('encendido'); const p = $(sel); tr(p, 'opacity, transform', 140); p.classList.remove('ver'); });
+  abierto = null;
+}
+escena.addEventListener('mousedown', e => { if (!e.target.closest('.pop, #isla, #inicio')) cerrarPaneles(); });
+$('#inicio').addEventListener('click', () => { if (cajonAbierto) cerrarCajon(); alternar('inicio'); });
+
+// Contenido fijo de los paneles
+(() => {
+  const g = $('#gOcultos');
+  ['#53b86a', '#4f9de0', '#d6528f', '#c58b2b', '#9a6ad8'].forEach((c, i) => { const m = document.createElement('div'); m.className = 'mini'; m.innerHTML = `<div class="app" style="width:20px;height:20px;border-radius:6px;background:${c}"></div>`; m.title = 'App en segundo plano ' + (i + 1); m.addEventListener('mouseenter', () => mostrarGlobito(m, m.title)); m.addEventListener('mouseleave', ocultarGlobito); g.append(m); });
+  const cal = $('#cal'); ['lu', 'ma', 'mi', 'ju', 'vi', 'sá', 'do'].forEach(d => cal.insertAdjacentHTML('beforeend', `<span class="gris">${d}</span>`));
+  for (let i = 0; i < 35; i++) { const dia = i - 0; const n = dia < 31 ? dia + 1 : dia - 30; cal.insertAdjacentHTML('beforeend', `<span class="${n === 17 && dia < 31 ? 'hoy' : dia >= 31 ? 'gris' : ''}">${n}</span>`); }
+})();
+function llenarMezcla() {
+  $('#mezclaApps').innerHTML = abiertos.slice(0, 4).map((a, i) => { const v = [80, 45, 100, 60][i]; return `<div class="fila"><span class="app" style="width:22px;height:22px;border-radius:6px;background:${a.color};display:grid;place-items:center;font-size:11px;font-weight:700">${a.letra}</span><div class="riel"><i style="width:${v}%"></i><b style="left:${v}%"></b></div><span>${v}</span></div>`; }).join('') || '<div class="chico" style="margin:8px 0">Ningún programa suena</div>';
+}
+
+// ---------- Cursor de las escenas ----------
+function irA(el, ms = 500) {
+  const p = typeof el === 'string' ? posicion($(el)) : el.nodeType ? posicion(el) : el;
+  cursor.style.transition = `left ${T(ms)}ms var(--curva), top ${T(ms)}ms var(--curva)`;
+  cursor.style.left = p.x + 'px'; cursor.style.top = (p.y + (p.dy ?? 22)) + 'px';
+}
+function toque() { cursor.classList.add('toca'); setTimeout(() => cursor.classList.remove('toca'), T(120)); }
+function decir(t) { nota.textContent = t; nota.classList.toggle('ver', !!t); }
+const fingir = (el, tipo) => el.dispatchEvent(new MouseEvent(tipo));
+
+// ---------- Estado inicial ----------
+function base(nAnclados = 4, nAbiertos = 2) {
+  cerrarPaneles(); ocultarGlobito(); decir('');
+  $('#fantasma')?.remove(); arr = null; barra.classList.remove('recibe'); $('#menuCtx').style.display = 'none';
+  cajon.innerHTML = '';
+  if (cajonAbierto) { cajonAbierto = false; cajon.style.width = '0px'; cajon.style.opacity = 0; cajon.style.padding = '0'; cajonBtn.classList.remove('encendido'); }
+  siguiente = 0; anclados = []; abiertos = [];
+  for (let i = 0; i < nAnclados; i++) anclados.push(nuevaApp());
+  abiertos = anclados.slice(0, nAbiertos);
+  fijos.innerHTML = '';
+  const viejo = vel; vel = 1e6; dibujar(0); vel = viejo;
+  barra.style.transition = 'none'; barra.classList.remove('oculta'); barra.style.width = ''; barra.style.opacity = 1; barra.style.transform = '';
+  $('#juego').style.display = 'none';
+  [...escena.querySelectorAll('#inicio, #cajonBtn, #bandeja')].forEach(e => { e.style.transition = 'none'; e.style.opacity = 1; e.style.transform = ''; });
+  llenarMezcla();
+  cursor.style.transition = 'none'; cursor.style.left = '683px'; cursor.style.top = '360px';
+}
+
+
+// ---------- Lugares predeterminados ----------
+const LUGAR_ISLA = { tl: ['14px', '0%', '14px', '-80px'], tc: ['50%', '-50%', '14px', '-80px'], tr: ['calc(100% - 14px)', '-100%', '14px', '-80px'],
+  bl: ['14px', '0%', 'calc(100% - 62px)', '80px'], br: ['calc(100% - 14px)', '-100%', 'calc(100% - 62px)', '80px'] };
+const LUGAR_BARRA = { bl: ['14px', '0%'], bc: ['50%', '-50%'], br: ['calc(100% - 14px)', '-100%'] };
+let posIsla = 'tc', posBarra = 'bc';
+// Pegada a un borde, la barra abre el cajón hacia adentro de la pantalla.
+const ladoReal = () => posBarra === 'bl' ? 'der' : posBarra === 'br' ? 'izq' : lado;
+// Orden dentro de la barra: Inicio primero o ⇆ primero; el cajón sale pegado a ⇆ del lado que toque.
+let orden = 'IB';
+function ordenar() {
+  barra.style.setProperty('--oi', orden === 'IB' ? 0 : 4);
+  barra.style.setProperty('--oc', ladoReal() === 'izq' ? 1 : 3);
+  const borde = posBarra !== 'bc';
+  document.querySelectorAll('#lado button').forEach(b => { b.disabled = borde; b.style.opacity = borde ? .45 : 1; });
+  $('#ladoAviso').textContent = borde ? `Con la barra en el borde ${posBarra === 'bl' ? 'izquierdo' : 'derecho'}, el cajón solo puede abrir hacia ${posBarra === 'bl' ? 'la derecha' : 'la izquierda'}.` : '';
+  marcar('#lado', ladoReal()); marcarP('#orden', orden);
+}
+function ubicar(isl, bar, ms = 360) {
+  // Isla abajo del mismo lado que la barra: se pisarían.
+  if (isl[0] === 'b' && bar !== 'bc' && isl[1] === bar[1]) { $('#posAviso').textContent = 'Ese lugar lo ocupa la barra: elegí otro.'; return false; }
+  $('#posAviso').textContent = '';
+  cerrarPaneles(); if (cajonAbierto) cerrarCajon();
+  posIsla = isl; posBarra = bar;
+  const [x, tx, y, esconde] = LUGAR_ISLA[isl], [bx, btx] = LUGAR_BARRA[bar];
+  tr(barra, 'left, transform', ms); barra.style.setProperty('--x', bx); barra.style.setProperty('--tx', btx);
+  tr(isla, 'left, top, transform', ms);
+  Object.entries({ '--x': x, '--tx': tx, '--y': y, '--esconde': esconde }).forEach(([k, v]) => isla.style.setProperty(k, v));
+  isla.classList.toggle('arriba', isl[0] === 't');
+  marcarP('#posIsla', isl); marcarP('#posBarra', bar); ordenar();
+  return true;
+}
+const marcarP = (sel, v) => document.querySelectorAll(sel + ' button').forEach(b => b.classList.toggle('on', b.dataset.p === v));
+document.querySelectorAll('#posIsla button').forEach(b => b.onclick = () => ubicar(b.dataset.p, posBarra));
+document.querySelectorAll('#posBarra button').forEach(b => b.onclick = () => ubicar(posIsla, b.dataset.p));
+
+// ---------- Accesos directos del escritorio ----------
+const enEscritorio = ['X', 'Y', 'Z'].map((letra, i) => ({ id: 100 + i, letra, color: ['#3aa17e', '#c0573f', '#5b6fd6'][i], nombre: 'Acceso directo ' + letra }));
+enEscritorio.forEach(app => {
+  const d = document.createElement('div'); d.className = 'acceso'; d.dataset.id = app.id;
+  d.innerHTML = `<span class="app" style="background:${app.color}">${app.letra}</span>${app.nombre}`;
+  $('#escritorio').append(d);
+  d.addEventListener('pointerdown', e => agarrar(e, app, d, 'escritorio'));
+  d.addEventListener('contextmenu', e => { e.preventDefault(); menuDe(app, puntoEscena(e)); });
+});
+const acceso = i => $('#escritorio').children[i];
+function marcarAccesos() { enEscritorio.forEach((a, i) => acceso(i).classList.toggle('anclado', anclados.includes(a))); }
+
+// Clic derecho: anclar o desanclar sin arrastrar. Siempre sabe si ya está anclado.
+let menuApp = null;
+function menuDe(app, p) {
+  menuApp = app; const m = $('#menuCtx');
+  $('#ctxAnclar').style.display = app ? '' : 'none'; $('#ctxConfig').style.display = app ? 'none' : '';
+  if (!app) { m.style.left = Math.min(p.x, 1366 - 220) + 'px'; m.style.top = (p.y > 384 ? p.y - 44 : p.y) + 'px'; m.style.display = 'block'; return; }
+  $('#ctxAnclar').textContent = anclados.includes(app) ? 'Desanclar de la barra' : 'Anclar a la barra';
+  m.style.left = p.x + 'px'; m.style.top = p.y + 'px'; m.style.display = 'block';
+}
+$('#ctxAnclar').addEventListener('click', () => {
+  $('#menuCtx').style.display = 'none';
+  const i = anclados.indexOf(menuApp);
+  if (i >= 0) anclados.splice(i, 1); else anclados.push(menuApp);
+  dibujar(240); if (!cajonAbierto) latir();
+});
+escena.addEventListener('mousedown', e => { if (!e.target.closest('#menuCtx')) $('#menuCtx').style.display = 'none'; });
+// Clic derecho en la barra o la isla: abre la configuración dentro de la pantalla, con los mismos controles.
+[barra, $('#isla')].forEach(el => el.addEventListener('contextmenu', e => { e.preventDefault(); if (cajonAbierto) cerrarCajon(); menuDe(null, puntoEscena(e)); }));
+function abrirConfig() {
+  $('#menuCtx').style.display = 'none'; cerrarPaneles();
+  const p = $('#popConfig'); p.append($('#config'));
+  p.style.left = (683 - 230) + 'px'; p.style.top = Math.max(80, (768 - p.offsetHeight) / 2) + 'px';
+  tr(p, 'opacity, transform', 220); p.classList.add('ver');
+}
+function cerrarConfig() { const p = $('#popConfig'); tr(p, 'opacity, transform', 140); p.classList.remove('ver'); setTimeout(() => $('#configLugar').append($('#config')), T(150)); }
+$('#ctxConfig').addEventListener('click', abrirConfig);
+$('#cerrarConfig').addEventListener('click', cerrarConfig);
+
+// ---------- Arrastrar para anclar ----------
+const puntoEscena = e => { const s = escena.getBoundingClientRect(); return { x: (e.clientX - s.left) / escala, y: (e.clientY - s.top) / escala }; };
+const dentro = (p, r, m = 0) => p.x >= r.l - m && p.x <= r.r + m && p.y >= r.t - m && p.y <= r.b + m;
+let arr = null, arrastro = false;
+
+// Con el mouse: hay que moverse 5 px antes de que empiece, así un clic sigue siendo clic.
+function agarrar(e, app, el, desde) {
+  if (e.button !== 0) return;
+  const p0 = puntoEscena(e);
+  const mover_ = ev => { const p = puntoEscena(ev); if (!arr && Math.hypot(p.x - p0.x, p.y - p0.y) > 5) empezar(app, el, desde, p0); if (arr) mover(p); };
+  const soltar_ = ev => { removeEventListener('pointermove', mover_); removeEventListener('pointerup', soltar_); if (arr) { soltar(puntoEscena(ev)); arrastro = true; setTimeout(() => arrastro = false, 0); } };
+  addEventListener('pointermove', mover_); addEventListener('pointerup', soltar_);
+}
+function empezar(app, el, desde, p) {
+  cerrarPaneles(); ocultarGlobito(); $('#menuCtx').style.display = 'none';
+  const f = document.createElement('div'); f.id = 'fantasma';
+  f.innerHTML = `<div class="app" style="background:${app.color}">${app.letra}</div>`;
+  f.style.left = p.x + 'px'; f.style.top = p.y + 'px'; escena.append(f);
+  arr = { app, desde, f, origen: p, idx: -1, hueco: null, timer: null, abrioSolo: false, ultimo: p };
+  plegarFuente();
+}
+// El icono que ya estaba en el cajón (se reordena, o se reconoció desde afuera) deja su lugar mientras se arrastra.
+function fuente() { return anclados.includes(arr.app) ? cajon.querySelector(`.ico[data-id="${arr.app.id}"]`) : null; }
+function plegarFuente() {
+  const ic = arr && fuente(); if (!ic || ic.plegado) return;
+  ic.plegado = true; tr(ic, 'width, margin', 160); ic.style.width = '0px'; ic.style.margin = '0'; ic.style.visibility = 'hidden';
+  ancho();
+}
+function desplegarFuente() {
+  const ic = arr && fuente(); if (!ic) return;
+  ic.plegado = false; ic.style.width = ''; ic.style.margin = ''; ic.style.visibility = '';
+}
+function ancho() {
+  const n = enCajon().length - (arr && fuente() ? 1 : 0) + (arr && arr.hueco ? 1 : 0);
+  tr(cajon, 'width', 200); cajon.style.width = (n ? n * 48 + 8 : 170) + 'px';
+}
+function mover(p, ms = 0) {
+  if (!arr) return;
+  arr.ultimo = p;
+  arr.f.style.transition = ms ? `left ${T(ms)}ms var(--curva), top ${T(ms)}ms var(--curva)` : 'none';
+  arr.f.style.left = p.x + 'px'; arr.f.style.top = p.y + 'px';
+  setTimeout(() => detectar(p), ms ? T(ms) : 0);
+}
+function detectar(p) {
+  if (!arr || arr.ultimo !== p) return;
+  const sobre = dentro(p, rectEn(barra), 24) || (cajonAbierto && dentro(p, rectEn(cajon), 24));
+  barra.classList.toggle('recibe', sobre);
+  // Quedarse 250 ms sobre la barra abre el cajón solo.
+  if (sobre && !cajonAbierto && !arr.timer) arr.timer = setTimeout(() => {
+    if (!arr) return; arr.timer = null; arr.abrioSolo = true; abrirCajon(); plegarFuente(); ancho();
+    setTimeout(() => detectar(arr ? arr.ultimo : p), T(300));
+  }, T(250));
+  if (!sobre && arr.timer) { clearTimeout(arr.timer); arr.timer = null; }
+  ponerHueco(sobre && cajonAbierto ? indice(p) : -1);
+}
+// Lugar entre los anclados que queda bajo el puntero (cuenta en el sentido en que abre el cajón).
+function indice(p) {
+  const fijos_ = anclados.filter(a => a !== arr.app).map(a => cajon.querySelector(`.ico[data-id="${a.id}"]`)).filter(Boolean);
+  const der = ladoReal() === 'der';
+  return fijos_.filter(ic => { const r = rectEn(ic), cx = (r.l + r.r) / 2; return der ? cx < p.x : cx > p.x; }).length;
+}
+function ponerHueco(i) {
+  if (!arr || i === arr.idx) return;
+  const viejo = arr.hueco;
+  if (viejo) { tr(viejo, 'width, margin', 160); viejo.style.width = '0px'; viejo.style.margin = '0'; setTimeout(() => viejo.remove(), T(180)); }
+  arr.idx = i; arr.hueco = null;
+  if (i >= 0) {
+    const h = document.createElement('div'); h.className = 'hueco';
+    const resto = anclados.filter(a => a !== arr.app);
+    const antes = resto[i] ? cajon.querySelector(`.ico[data-id="${resto[i].id}"]`) : null;
+    const primerNoFijo = [...cajon.querySelectorAll('.ico')].find(ic => !anclados.some(a => String(a.id) === ic.dataset.id));
+    cajon.insertBefore(h, antes || primerNoFijo || null);
+    arr.hueco = h;
+    requestAnimationFrame(() => requestAnimationFrame(() => { tr(h, 'width, margin', 160); h.style.width = '44px'; h.style.margin = '0 2px'; }));
+  }
+  ancho();
+}
+function soltar(p) {
+  if (!arr) return;
+  clearTimeout(arr.timer); barra.classList.remove('recibe');
+  const { app, f } = arr, ya = anclados.includes(app);
+  const enBoton = !cajonAbierto && dentro(p, rectEn(cajonBtn), 16);
+  if (arr.idx >= 0 || enBoton) {
+    const destino = enBoton ? anclados.length - (ya ? 1 : 0) : arr.idx;
+    arr.hueco?.remove();
+    desplegarFuente();
+    if (ya) anclados.splice(anclados.indexOf(app), 1);
+    anclados.splice(destino, 0, app);
+    arr = null;
+    dibujar(240);
+    if (enBoton) latir();
+    if (ya && app.nombre) decir(`${app.nombre} ya estaba anclado: no se duplica, solo cambia de lugar.`);
+    tr(f, 'opacity, transform', 150); f.style.opacity = 0; f.style.transform = 'translate(-50%, -50%) scale(.6)';
+    setTimeout(() => f.remove(), T(160));
+  } else {
+    // Soltado afuera: vuelve a su lugar y no cambia nada.
+    const { origen, abrioSolo } = arr;
+    if (arr.hueco) { arr.hueco.remove(); }
+    desplegarFuente(); arr = null;
+    if (cajonAbierto) { if (abrioSolo) cerrarCajon(); else ancho(); }
+    f.style.transition = `left ${T(220)}ms var(--curva), top ${T(220)}ms var(--curva), opacity ${T(220)}ms`;
+    f.style.left = origen.x + 'px'; f.style.top = origen.y + 'px'; f.style.opacity = 0;
+    setTimeout(() => f.remove(), T(240));
+  }
+}
+// Lupa: el icono bajo el mouse y sus vecinos crecen según la distancia (como un dock).
+cajon.addEventListener('mousemove', e => {
+  if (menos || arr) return;
+  const x = puntoEscena(e).x;
+  cajon.querySelectorAll('.ico .app').forEach(a => { const r = rectEn(a.parentElement), d = Math.abs((r.l + r.r) / 2 - x), k = Math.max(0, 1 - d / 100); a.style.transform = `translateY(${-5 * k}px) scale(${1 + .24 * k})`; });
+});
+cajon.addEventListener('mouseleave', () => cajon.querySelectorAll('.ico .app').forEach(a => a.style.transform = ''));
+// Arrastrar dentro del cajón para reordenar.
+cajon.addEventListener('pointerdown', e => {
+  const ic = e.target.closest('.ico'); if (!ic) return;
+  const app = enCajon().find(a => String(a.id) === ic.dataset.id);
+  if (app && anclados.includes(app)) agarrar(e, app, ic, 'cajon');
+});
+// Punto entre dos iconos del cajón (por orden de anclado), para las escenas.
+function entre(i) {
+  const ics = anclados.filter(a => !arr || a !== arr.app).map(a => cajon.querySelector(`.ico[data-id="${a.id}"]`)).filter(Boolean).map(rectEn);
+  const der = ladoReal() === 'der';
+  const a = ics[i - 1], b = ics[i];
+  const borde = r => der ? r.r : r.l, otro = r => der ? r.l : r.r;
+  const x = a && b ? (borde(a) + otro(b)) / 2 : a ? borde(a) + (der ? 20 : -20) : otro(b) + (der ? -20 : 20);
+  const r0 = rectEn(cajon);
+  return { x, y: (r0.t + r0.b) / 2, dy: 0 };
+}
+function arrastrarA(p, ms = 500) { irA(p, ms); mover(p, ms); }
+
+// ---------- Escenas: cada paso con su tiempo ----------
+const escenas = [
+  { t: 'Encender y entrar al escritorio', d: 'La barra sube desde abajo, en el centro: primero como gota y después se estira hasta su ancho. A la vez, la isla de arriba baja desde el borde superior. Los iconos entran escalonados.',
+    pasos: [
+      [0, 'Escritorio listo. Barra escondida 90 px bajo el borde', () => { barra.style.transition = 'none'; barra.classList.add('oculta'); escena.querySelectorAll('.slot, #inicio, #cajonBtn, #bandeja').forEach(e => { e.style.transition = 'none'; e.style.opacity = 0; e.style.transform = 'scale(.6)'; }); }],
+      [250, 'Espera corta para no competir con el fondo de pantalla', () => { const full = barra.scrollWidth; barra.style.width = '56px'; barra.dataset.full = full; }],
+      [300, 'Sube con resorte (420 ms), como gota de 56 px; la isla baja igual', () => { tr(barra, 'transform, opacity', menos ? 120 : 420, 'var(--resorte)'); barra.classList.remove('oculta'); if (menos) barra.style.transform = ''; }],
+      [720, 'Se estira hacia los costados hasta su ancho (280 ms)', () => { tr(barra, 'width', 280); barra.style.width = barra.dataset.full + 'px'; }],
+      [800, 'Inicio, ⇆ y la isla aparecen de a uno (35 ms entre cada uno)', () => { [...escena.querySelectorAll('#inicio, .slot, #cajonBtn, #bandeja')].forEach((e, i) => { tr(e, 'opacity, transform', 220, 'var(--resorte)', i * 35); e.style.opacity = 1; e.style.transform = 'scale(1)'; }); }],
+      [1300, 'Listo. Total ≈ 1,3 s; después nada se mueve', () => { barra.style.transition = 'none'; barra.style.width = ''; }],
+    ] },
+  { t: 'Inicio', d: 'Clic en Inicio: el menú sube desde la barra (220 ms) con el mismo vidrio. Buscar, anclados, recientes y apagar. Clic afuera o en Inicio otra vez lo cierra (140 ms).',
+    pasos: [
+      [0, 'Barra: solo Inicio y ⇆', () => base(8, 2)],
+      [300, 'Mouse a Inicio', () => irA('#inicio', 400)],
+      [800, 'Clic: el menú sube 10 px y aparece (220 ms)', () => { toque(); alternar('inicio'); }],
+      [2600, 'Clic en Inicio de nuevo: cierra (140 ms)', () => { toque(); alternar('inicio'); }],
+    ] },
+  { t: 'Clic en ⇆ (abre a la izquierda)', d: 'Todos los programas, anclados y abiertos, viven en ⇆. Pasar el mouse no hace nada: abre solo con clic. El cajón se estira 280 ms y los iconos entran cada 25 ms. Elegir un programa lo abre y cierra el cajón.',
+    pasos: [
+      [0, '9 anclados y 3 abiertos, todos dentro de ⇆', () => { ubicar('tc', 'bc', 0); base(9, 3); lado = 'izq'; ordenar(); }],
+      [400, 'Mouse pasa por encima: no abre', () => irA('#cajonBtn', 400)],
+      [1300, 'Clic: abre (280 ms)', () => { toque(); abrirCajon(); }],
+      [2300, 'Mouse a un programa', () => irA(cajon.querySelectorAll('.ico')[5], 400)],
+      [2900, 'Clic: se abre y el cajón se cierra (150 ms + 220 ms)', () => { toque(); lanzar(enCajon()[5]); }],
+    ] },
+  { t: 'Cajón hacia la derecha', d: 'Mismo comportamiento, saliendo por el otro lado. Se elige en ajustes; si no hay lugar de un lado, abre del otro. Clic afuera lo cierra.',
+    pasos: [
+      [0, '9 anclados en ⇆', () => { ubicar('tc', 'bc', 0); base(9, 2); lado = 'der'; ordenar(); }],
+      [400, 'Mouse a ⇆', () => irA('#cajonBtn', 400)],
+      [900, 'Clic: abre hacia la derecha', () => { toque(); abrirCajon(); }],
+      [2300, 'Clic afuera: cierra (220 ms)', () => irA({ x: 500, y: 400 }, 300)],
+      [2700, '', () => { toque(); cerrarCajon(); }],
+    ] },
+  { t: 'Anclar: el cajón crece de a poco', d: 'Cada programa anclado abre su lugar en el cajón (240 ms) y rebota adentro. La barra queda igual. Si el cajón está cerrado, ⇆ late una vez para avisar.',
+    pasos: [
+      [0, '2 anclados en ⇆', () => base(2, 1)],
+      [400, 'Clic en ⇆', () => irA('#cajonBtn', 400)],
+      [800, '', () => { toque(); abrirCajon(); }],
+      [1500, 'Anclar → el cajón crece 48 px (240 ms), el icono rebota (220 ms)', () => { anclados.push(nuevaApp()); dibujar(); }],
+      [2100, 'Otro', () => { anclados.push(nuevaApp()); dibujar(); }],
+      [2700, 'Otro', () => { anclados.push(nuevaApp()); dibujar(); }],
+      [3300, 'Clic afuera: se cierra', () => irA({ x: 683, y: 450 }, 300)],
+      [3700, '', () => { toque(); cerrarCajon(); }],
+      [4400, 'Anclar con el cajón cerrado: ⇆ late una vez (300 ms)', () => { anclados.push(nuevaApp()); dibujar(); latir(); }],
+    ] },
+  { t: 'Desanclar: el cajón se achica', d: 'El icono se encoge (160 ms) mientras se cierra su lugar, así nada salta.',
+    pasos: [
+      [0, '6 anclados en ⇆', () => base(6, 1)],
+      [300, 'Clic en ⇆', () => irA('#cajonBtn', 400)],
+      [700, '', () => { toque(); abrirCajon(); }],
+      [1400, 'Desanclar uno del medio', () => { anclados.splice(3, 1); dibujar(240); }],
+      [2000, 'Otro', () => { anclados.splice(1, 1); dibujar(240); }],
+      [2600, 'Otro', () => { anclados.splice(2, 1); dibujar(240); }],
+    ] },
+  { t: 'Abrir y cerrar programas', d: 'Si algo está abierto, ⇆ lleva una rayita. Adentro, cada programa abierto tiene la suya y el activo la lleva larga y celeste. Un programa que pide atención hace latir ⇆.',
+    pasos: [
+      [0, '4 anclados, nada abierto: ⇆ sin rayita', () => base(4, 0)],
+      [600, 'Se abre B desde otro lado: aparece la rayita en ⇆ (180 ms)', () => { abiertos.push(anclados[1]); dibujar(); }],
+      [1300, 'Se abre un programa no anclado: también entra a ⇆', () => { abiertos.push(nuevaApp()); dibujar(); latir(); }],
+      [2000, 'Clic en ⇆ para ver', () => irA('#cajonBtn', 400)],
+      [2400, '', () => { toque(); abrirCajon(); }],
+      [3600, 'Se cierra el programa no anclado: sale del cajón', () => { abiertos.pop(); dibujar(240); }],
+      [4300, 'B pide atención mientras el cajón está cerrado: ⇆ late 2 veces', () => { cerrarCajon(); }],
+      [4700, '', () => { latir(); setTimeout(latir, T(600)); }],
+    ] },
+  { t: 'Globitos (vidrio)', d: 'Aparecen si el mouse se queda 400 ms. Entran en 120 ms y salen en 90 ms. Si pasás de un icono a otro, el siguiente sale sin espera.',
+    pasos: [
+      [0, 'Barra normal', () => base(4, 2)],
+      [300, 'Mouse sobre el parlante', () => { irA('#parlante', 400); }],
+      [700, 'Espera 400 ms…', () => mostrarGlobito($('#parlante'), 'Altavoces: 100%')],
+      [1100, 'Globito entra (120 ms)', () => {}],
+      [2000, 'Pasa a la red: cambia sin espera', () => { irA('#red', 200); mostrarGlobito($('#red'), 'Ethernet · conectado', 0); }],
+      [2900, 'Pasa a Inicio', () => { const el = $('#inicio'); irA(el, 300); mostrarGlobito(el, 'Inicio', 0); }],
+      [3800, 'Se va: sale en 90 ms', () => { irA({ x: 683, y: 500 }, 300); ocultarGlobito(); }],
+    ] },
+  { t: 'Iconos ocultos (flechita)', d: 'Mismo vidrio que todo. Sube 10 px y aparece en 220 ms; se cierra en 140 ms al tocar afuera.',
+    pasos: [
+      [0, 'Barra normal', () => base(4, 2)],
+      [300, 'Mouse a la flechita', () => irA('#flecha', 400)],
+      [800, 'Clic: abre (220 ms)', () => { toque(); alternar('flecha'); }],
+      [1700, 'Pasar por un icono oculto muestra su globito', () => { const m = $('#gOcultos .mini'); irA(m, 300); mostrarGlobito(m, m.title); }],
+      [2900, 'Clic afuera: cierra (140 ms)', () => { irA({ x: 600, y: 300 }, 300); ocultarGlobito(); }],
+      [3300, '', () => { toque(); cerrarPaneles(); }],
+    ] },
+  { t: 'Parlante → mezclador directo', d: 'Un clic y ya ves el volumen de cada programa. Salida y sonido espacial quedan como botoncitos abajo.',
+    pasos: [
+      [0, 'Dos programas sonando', () => base(4, 3)],
+      [300, 'Mouse al parlante', () => irA('#parlante', 400)],
+      [800, 'Clic: abre el mezclador (220 ms)', () => { toque(); llenarMezcla(); alternar('parlante'); }],
+      [2600, 'Clic de nuevo: cierra', () => { toque(); alternar('parlante'); }],
+    ] },
+  { t: 'Reloj → calendario (sin notificaciones)', d: 'Solo el calendario, en vidrio. No hay tarjeta de notificaciones.',
+    pasos: [
+      [0, 'Barra normal', () => base(4, 2)],
+      [300, 'Mouse al reloj', () => irA('#reloj', 400)],
+      [800, 'Clic: abre (220 ms)', () => { toque(); alternar('reloj'); }],
+      [2600, 'Clic afuera: cierra', () => { irA({ x: 600, y: 300 }, 300); }],
+      [3000, '', () => { toque(); cerrarPaneles(); }],
+    ] },
+  { t: 'Juego o video en pantalla completa', d: 'La barra baja y se esconde (200 ms) para no tapar ni gastar. Si llevás el mouse al borde de abajo 300 ms, sube; al alejarte vuelve a bajar.',
+    pasos: [
+      [0, 'Barra normal', () => base(4, 2)],
+      [400, 'Se abre un juego en pantalla completa', () => { $('#juego').style.display = 'grid'; }],
+      [500, 'La barra baja y se esconde (200 ms)', () => { tr(barra, 'transform, opacity', 200); barra.classList.add('oculta'); }],
+      [1500, 'Mouse al borde de abajo…', () => irA({ x: 683, y: 765, dy: 0 }, 400)],
+      [1900, 'Se queda 300 ms…', () => {}],
+      [2200, 'Sube (220 ms)', () => { tr(barra, 'transform, opacity', 220, 'var(--resorte)'); barra.classList.remove('oculta'); }],
+      [3300, 'Se aleja: vuelve a esconderse', () => { irA({ x: 683, y: 400 }, 300); }],
+      [3700, '', () => { tr(barra, 'transform, opacity', 200); barra.classList.add('oculta'); }],
+      [4600, 'Sale del juego: vuelve la barra', () => { $('#juego').style.display = 'none'; tr(barra, 'transform, opacity', 260, 'var(--resorte)'); barra.classList.remove('oculta'); }],
+    ] },
+  { t: 'Sin usarla', d: 'Si no tocás nada, no corre ninguna animación ni temporizador. El dibujo queda quieto y la placa de video lo compone una sola vez.',
+    pasos: [
+      [0, 'Barra quieta', () => base(5, 2)],
+      [500, 'Sin animaciones activas ni temporizadores esperando', () => decir('Nada se mueve: 0 animaciones, 0 temporizadores. El reloj se redibuja una vez por minuto.')],
+      [4000, 'El reloj cambia de minuto: único redibujo', () => { $('#reloj div').innerHTML = '21:41<br><span class="chico">17/12/2026</span>'; }],
+    ] },
+  { t: 'Arrastrar un acceso directo a la barra', d: 'Arrastrás algo de afuera: al quedarte 250 ms sobre la barra, el cajón se abre solo. Los iconos se corren y dejan un hueco donde va a caer (160 ms). Al soltar queda anclado ahí, y el acceso directo queda marcado como anclado.',
+    pasos: [
+      [0, '4 anclados en ⇆; accesos directos en el escritorio', () => { ubicar('tc', 'bc', 0); base(4, 1); }],
+      [300, 'Mouse al acceso directo X', () => irA(acceso(0), 400)],
+      [800, 'Lo agarra: aparece un fantasma del icono', () => { const r = rectEn(acceso(0).firstChild); empezar(enEscritorio[0], acceso(0), 'escritorio', { x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 }); }],
+      [900, 'Lo lleva a la barra', () => arrastrarA({ ...posicion(cajonBtn), y: posicion(cajonBtn).y + 22, dy: 0 }, 700)],
+      [1600, 'La barra se marca; 250 ms después el cajón se abre solo', () => {}],
+      [2300, 'Entre el 1.º y el 2.º: se corren y aparece el hueco', () => arrastrarA(entre(1), 500)],
+      [3300, 'Entre el 3.º y el 4.º: el hueco se mueve con el mouse', () => arrastrarA(entre(3), 500)],
+      [4300, 'Suelta: queda anclado en ese lugar', () => soltar(arr.ultimo)],
+      [5000, 'El acceso directo del escritorio queda marcado (punto celeste)', () => {}],
+    ] },
+  { t: 'Arrastrar y soltar afuera', d: 'Si soltás fuera de la barra, el fantasma vuelve a su lugar (220 ms), el cajón se cierra si se había abierto solo y no se ancla nada.',
+    pasos: [
+      [0, '4 anclados', () => { ubicar('tc', 'bc', 0); base(4, 1); }],
+      [300, 'Agarra el acceso directo Y', () => { irA(acceso(1), 300); }],
+      [700, '', () => { const r = rectEn(acceso(1).firstChild); empezar(enEscritorio[1], acceso(1), 'escritorio', { x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 }); }],
+      [800, 'Pasa por la barra: el cajón se abre', () => arrastrarA({ ...posicion(cajonBtn), y: posicion(cajonBtn).y + 22, dy: 0 }, 600)],
+      [2000, 'Se arrepiente y se va al medio', () => arrastrarA({ x: 683, y: 380, dy: 0 }, 500)],
+      [2700, 'Suelta afuera: vuelve y el cajón se cierra', () => soltar(arr.ultimo)],
+    ] },
+  { t: 'Reordenar dentro de ⇆', d: 'Con el cajón abierto, arrastrás un icono: su lugar se cierra, el hueco sigue al mouse y al soltar queda ahí.',
+    pasos: [
+      [0, '6 anclados', () => { ubicar('tc', 'bc', 0); base(6, 1); }],
+      [300, 'Clic en ⇆', () => irA('#cajonBtn', 400)],
+      [700, '', () => { toque(); abrirCajon(); }],
+      [1400, 'Agarra el 5.º (E)', () => { const ic = cajon.querySelector('.ico[data-id="4"]'); irA(ic, 300); }],
+      [1800, 'Su lugar se cierra (160 ms)', () => { const ic = cajon.querySelector('.ico[data-id="4"]'); const r = rectEn(ic); empezar(anclados[4], ic, 'cajon', { x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 }); }],
+      [2200, 'Lo lleva al principio', () => arrastrarA(entre(0), 600)],
+      [3200, 'Suelta: E queda primero', () => soltar(arr.ultimo)],
+    ] },
+  { t: 'Arrastrar algo que ya está anclado', d: 'Reconoce lo que ya anclaste desde afuera: no lo duplica. Su icono deja el lugar mientras arrastrás y al soltar solo cambia de posición.',
+    pasos: [
+      [0, 'X ya está anclado (último)', () => { ubicar('tc', 'bc', 0); base(4, 1); anclados.push(enEscritorio[0]); dibujar(0); }],
+      [300, 'Agarra X del escritorio otra vez', () => irA(acceso(0), 400)],
+      [800, '', () => { const r = rectEn(acceso(0).firstChild); empezar(enEscritorio[0], acceso(0), 'escritorio', { x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 }); }],
+      [900, 'A la barra: abre y el X de adentro deja su lugar', () => arrastrarA({ ...posicion(cajonBtn), y: posicion(cajonBtn).y + 22, dy: 0 }, 600)],
+      [2200, 'Lo pone segundo', () => arrastrarA(entre(1), 500)],
+      [3200, 'Suelta: hay un solo X, ahora en 2.º lugar', () => soltar(arr.ultimo)],
+    ] },
+  { t: 'Anclar con clic derecho desde afuera', d: 'Clic derecho sobre algo del escritorio: el menú dice "Anclar" o "Desanclar" según lo que ya sepa. Al anclar, ⇆ late y el programa queda al final del cajón.',
+    pasos: [
+      [0, '3 anclados', () => { ubicar('tc', 'bc', 0); base(3, 1); }],
+      [300, 'Clic derecho en Z', () => irA(acceso(2), 400)],
+      [800, 'Menú: "Anclar a la barra"', () => { const p = posicion(acceso(2)); menuDe(enEscritorio[2], { x: p.x + 20, y: p.y + 30 }); }],
+      [1500, 'Clic: se ancla y ⇆ late', () => { irA($('#ctxAnclar'), 300); }],
+      [1900, '', () => { toque(); $('#ctxAnclar').click(); }],
+      [2600, 'Abre ⇆: Z está al final', () => { irA('#cajonBtn', 400); }],
+      [3100, '', () => { toque(); abrirCajon(); }],
+      [4300, 'Clic derecho otra vez: ahora dice "Desanclar"', () => { cerrarCajon(); const p = posicion(acceso(2)); irA(acceso(2), 400); menuDe(enEscritorio[2], { x: p.x + 20, y: p.y + 30 }); }],
+    ] },
+  { t: 'Cambiar de lugar isla y barra', d: 'En la configuración elegís lugares fijos. Se mueven en 360 ms; los paneles y el cajón siempre abren hacia el centro de la pantalla y la flechita apunta para ese lado.',
+    pasos: [
+      [0, 'Isla arriba al centro, barra abajo al centro', () => { base(5, 2); ubicar('tc', 'bc', 0); }],
+      [600, 'Isla arriba a la derecha', () => ubicar('tr', 'bc')],
+      [1600, 'Isla arriba a la izquierda', () => ubicar('tl', 'bc')],
+      [2600, 'Barra abajo a la izquierda: el cajón abre a la derecha', () => ubicar('tl', 'bl')],
+      [3200, '', () => abrirCajon()],
+      [4300, 'Isla abajo a la derecha: la flechita apunta arriba', () => ubicar('br', 'bl')],
+      [5100, 'Abre iconos ocultos: el panel sube', () => alternar('flecha')],
+      [6400, 'Barra abajo a la derecha: el cajón solo puede abrir a la izquierda', () => { cerrarPaneles(); ubicar('tr', 'br'); }],
+      [7000, '', () => abrirCajon()],
+      [8200, 'Vuelve a la posición normal', () => ubicar('tc', 'bc')],
+    ] },
+  { t: 'Siempre centrada al abrir ⇆', d: 'El cajón está dentro de la barra: al abrir, la píldora entera crece hacia los dos lados (280 ms) y su centro no se mueve. Al cerrar se achica igual.',
+    pasos: [
+      [0, 'Barra al centro, 7 anclados', () => { ubicar('tc', 'bc', 0); base(7, 2); decir(''); }],
+      [400, 'Clic en ⇆: crece hacia los dos lados', () => { irA('#cajonBtn', 300); }],
+      [800, '', () => { toque(); abrirCajon(); }],
+      [1300, 'El centro de la barra sigue en el centro de la pantalla', () => { const r = rectEn(barra); decir(`Centro de la barra: ${Math.round((r.l + r.r) / 2)} px · centro de la pantalla: 683 px`); }],
+      [2600, 'Clic afuera: se achica y sigue centrada', () => { irA({ x: 683, y: 420 }, 300); }],
+      [3000, '', () => { toque(); cerrarCajon(); decir(''); }],
+    ] },
+  { t: 'Cambiar el orden de Inicio y ⇆', d: 'En la configuración elegís si va Inicio primero o ⇆ primero. El cajón siempre sale pegado a ⇆.',
+    pasos: [
+      [0, 'Inicio · ⇆', () => { ubicar('tc', 'bc', 0); orden = 'IB'; lado = 'der'; ordenar(); base(5, 1); }],
+      [500, 'Abre ⇆ (sale a la derecha de ⇆)', () => abrirCajon()],
+      [1800, '', () => cerrarCajon()],
+      [2300, 'Cambia a ⇆ · Inicio', () => { orden = 'BI'; lado = 'izq'; ordenar(); }],
+      [2900, 'Abre ⇆ (sale a la izquierda de ⇆)', () => abrirCajon()],
+      [4200, 'Vuelve a Inicio · ⇆', () => { cerrarCajon(); orden = 'IB'; lado = 'izq'; ordenar(); }],
+    ] },
+];
+
+function marcar(sel, v) { document.querySelectorAll(sel + ' button').forEach(b => b.classList.toggle('on', (b.dataset.l || b.dataset.m || b.dataset.v) === v)); }
+
+async function correr(n) {
+  const id = ++corrida, e = escenas[n]; base();
+  document.querySelectorAll('#escenas button').forEach((b, i) => b.classList.toggle('on', i === n));
+  $('#tTitulo').textContent = 'Tiempos · ' + e.t; $('#tDesc').textContent = e.d;
+  const lista = $('#tiempos'); lista.innerHTML = '';
+  const filas = e.pasos.map(([t, texto]) => { const li = document.createElement('li'); li.innerHTML = `<b>${t} ms</b><span>${texto || '—'}</span>`; if (texto) lista.append(li); return li; });
+  let antes = 0;
+  try {
+    for (let i = 0; i < e.pasos.length; i++) {
+      const [t, , hacer] = e.pasos[i];
+      await espera(t - antes, id); antes = t;
+      filas.forEach((f, j) => { f.classList.toggle('ahora', j === i); f.classList.toggle('hecho', j < i); });
+      hacer();
+    }
+  } catch (err) { if (err !== 'cancelada') console.error(err); }
+}
+escenas.forEach((e, i) => {
+  const b = document.createElement('button'); b.className = 'b';
+  b.innerHTML = `${i + 1}. ${e.t}<small>${e.pasos.at(-1)[0] / 1000} s</small>`;
+  b.onclick = () => correr(i); $('#escenas').append(b);
+});
+
+// ---------- Controles ----------
+document.querySelectorAll('#vel [data-v]').forEach(b => b.onclick = () => { vel = +b.dataset.v; document.querySelectorAll('#vel [data-v]').forEach(x => x.classList.toggle('on', x === b)); });
+$('#menos').onclick = e => { menos = !menos; e.target.classList.toggle('on', menos); document.body.classList.toggle('quieto', menos); };
+document.querySelectorAll('#lado button').forEach(b => b.onclick = () => { lado = b.dataset.l; if (cajonAbierto) cerrarCajon(); ordenar(); });
+document.querySelectorAll('#orden button').forEach(b => b.onclick = () => { orden = b.dataset.p; if (cajonAbierto) cerrarCajon(); ordenar(); });
+$('#pAnclar').onclick = () => { anclados.push(nuevaApp()); dibujar(); if (!cajonAbierto) cajonBtn.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.2)' }, { transform: 'scale(1)' }], T(300)); };
+$('#pQuitar').onclick = () => { if (anclados.length) { const a = anclados.splice(Math.floor(anclados.length / 2), 1)[0]; abiertos = abiertos.filter(x => x !== a); dibujar(240); } };
+$('#pAbrir').onclick = () => { const libre = anclados.find(a => !abiertos.includes(a)); abiertos.push(libre || nuevaApp()); dibujar(); llenarMezcla(); };
+$('#pJuego').onclick = () => { const j = $('#juego'), on = j.style.display !== 'grid'; j.style.display = on ? 'grid' : 'none'; tr(barra, 'transform, opacity', 220); barra.classList.toggle('oculta', on); };
+$('#pReset').onclick = () => { corrida++; base(); };
+// En prueba libre, el borde inferior muestra la barra sobre el juego.
+escena.addEventListener('mousemove', e => {
+  if ($('#juego').style.display !== 'grid') return;
+  const y = (e.clientY - escena.getBoundingClientRect().top) / escala;
+  clearTimeout(escena.borde);
+  if (y > 755) escena.borde = setTimeout(() => { tr(barra, 'transform, opacity', 220, 'var(--resorte)'); barra.classList.remove('oculta'); }, T(300));
+  else if (y < 680) { tr(barra, 'transform, opacity', 200); barra.classList.add('oculta'); }
+});
+
+// La isla de arriba se esconde y aparece junto con la barra.
+const isla = $('#isla');
+new MutationObserver(() => { isla.style.transition = barra.style.transition; isla.classList.toggle('oculta', barra.classList.contains('oculta')); }).observe(barra, { attributes: true, attributeFilter: ['class', 'style'] });
+ubicar('tc', 'bc', 0);
+base();
+correr(0);
+</script>
+</body>
+</html>
