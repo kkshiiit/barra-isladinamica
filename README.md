@@ -31,7 +31,7 @@ Reemplazo de la barra de tareas y el Inicio de Windows 11, escrito en Rust. Usa 
   - Inicio gira al pasar el ratón.
 - **Isla escondida:** queda una rayita arriba que no le quita lugar a las ventanas. Al pasar el ratón se abre con la hora, la red y el volumen.
 - **Alt+Tab propio, de vidrio:** Tab pasa a la siguiente ventana, Mayús+Tab vuelve, Esc cancela y soltar Alt la trae al frente.
-- **Tamaño de la barra y de la isla:** en Apariencia y tamaño, de 70 % a 150 %, en vivo mientras se mueve el control.
+- **Tamaño de la barra y de la isla:** en Apariencia y tamaño, de 40 % a 150 %, en vivo mientras se mueve el control.
 - **Pantalla completa:** la barra y la isla se esconden en juegos y videos.
 - **Tecla Windows:** abre este Inicio.
 - **Salida:** al salir, o si el programa se cierra de golpe, un proceso guardián devuelve la barra de Windows.

@@ -46,8 +46,8 @@ pub const SETTINGS: [Setting; 15] = [
     s("texto", "Texto (%)", 80.0, 120.0, 100.0),
     s("inicio", "Inicio (%)", 80.0, 140.0, 100.0),
     s("paneles", "Paneles (%)", 80.0, 140.0, 100.0),
-    s("barra", "Barra (%)", 70.0, 150.0, 100.0),
-    s("tamisla", "Isla (%)", 70.0, 150.0, 100.0),
+    s("barra", "Barra (%)", 40.0, 150.0, 100.0),
+    s("tamisla", "Isla (%)", 40.0, 150.0, 100.0),
 ];
 
 #[derive(Clone, PartialEq, Debug)]
