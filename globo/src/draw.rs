@@ -232,7 +232,10 @@ impl Pane {
     /// Icono leído a `size` y dibujado dentro de `q`, que puede ser más grande o más chico.
     pub fn image_in(&mut self, icons: &mut Icons, id: &str, size: i32, q: D2D_RECT_F, alpha: f32) {
         let rt = self.rt().clone();
-        let px = (size as f32 * self.k).round() as i32;
+        // Se pide al tamaño en que se ve (la lupa lo agranda), redondeado hacia arriba a un tamaño
+        // de icono habitual: achicar se ve nítido, agrandar se ve borroso.
+        let want = (size as f32).max(q.right - q.left).max(q.bottom - q.top) * self.k;
+        let px = [16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 256].into_iter().find(|s| *s as f32 >= want - 0.5).unwrap_or(256);
         let b = self.bmp.entry((id.into(), px)).or_insert_with(|| {
             let (w, h, data) = load(icons, id, px).as_ref()?;
             let format = DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -242,7 +245,11 @@ impl Pane {
             unsafe { rt.CreateBitmap(size, Some(data.as_ptr() as _), w * 4, &props).ok() }
         });
         if let Some(b) = b {
-            unsafe { rt.DrawBitmap(&*b, Some(&q), alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None) };
+            // Cúbico de alta calidad: al achicar no quedan dientes.
+            match rt.cast::<ID2D1DeviceContext>() {
+                Ok(dc) => unsafe { dc.DrawBitmap(&*b, Some(&q), alpha, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) },
+                Err(_) => unsafe { rt.DrawBitmap(&*b, Some(&q), alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None) },
+            }
         }
     }
     /// Icono de 32 px con su nombre; `one` lo deja en una sola línea, como dentro de las carpetas.

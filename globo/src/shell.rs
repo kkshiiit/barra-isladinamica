@@ -197,6 +197,9 @@ pub fn icon(path: &str, size: i32) -> Result<Pixels> {
         if px.iter().skip(3).step_by(4).all(|a| *a == 0) {
             px.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
         }
+        // Los iconos llegan con alfa sin premultiplicar y Direct2D los quiere premultiplicados:
+        // sin esto, los bordes salen claros y dentados.
+        premultiply(&mut px);
         Ok((w as u32, hh as u32, px))
     }
 }
@@ -371,8 +374,25 @@ pub fn user_picture() -> Option<String> {
     Some(f.path().to_string_lossy().into_owned())
 }
 
+/// Multiplica cada color por su alfa (BGRA).
+pub fn premultiply(px: &mut [u8]) {
+    for c in px.as_chunks_mut::<4>().0 {
+        let a = c[3] as u16;
+        for v in &mut c[..3] {
+            *v = ((*v as u16 * a + 127) / 255) as u8;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn premultiplies() {
+        let mut px = [200, 100, 50, 128, 10, 20, 30, 255, 99, 99, 99, 0];
+        super::premultiply(&mut px);
+        assert_eq!(px, [100, 50, 25, 128, 10, 20, 30, 255, 0, 0, 0, 0]);
+    }
+
     use super::*;
     fn s(x: &str) -> String {
         x.into()
